@@ -10,6 +10,7 @@ from datetime import date
 
 import polars as pl
 
+from pipeline.ceiling import summary as ceiling_summary
 from pipeline.clean import CLEAN, RAW, ROOT
 from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, forecast_total, scores
 from pipeline.pandemic import summary as pandemic_summary
@@ -201,6 +202,7 @@ def main() -> None:
         "forecast": future,
         "accuracy": accuracy,
         "pandemic": pandemic_summary(),
+        "ceiling": ceiling_summary(LAST_COMPLETE // 12 - 1),
         "categories": categories(recent),
         "deputies": deputies(recent),
         "stateMedians": state_medians(recent),

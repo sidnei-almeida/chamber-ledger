@@ -26,40 +26,47 @@ only on earlier years. The error is WAPE, averaged over the eight years; lower i
 
 | | Repeat last known month | Model |
 |---|---|---|
-| Next month | 13.9% | **8.0%** |
-| Three months ahead | 24.5% | **9.5%** |
+| Next month | 13.9% | **7.0%** |
+| Three months ahead | 24.5% | **8.5%** |
 
-Spending falls sharply before each general election and rebounds in October, which is
-where the model gains most.
+Two rules in the Chamber's own regulation explain most of the calendar:
 
-The model is gradient boosting. We also trained a Transformer and a GRU on five years of
-history per deputy. On the same test, they did no better: 8.7% and 8.1% for the next
-month, 10.4% and 9.5% three months ahead. The simpler model stays.
+- **Candidates cannot spend the allowance on publicity in the 120 days before an
+  election.** Publicity falls by 95% or more, and total spending by almost half.
+- **Unspent money adds up during the year and is lost on 31 December.** Spending is close
+  to the ceiling: in 2025 the median deputy used 99.4% of it.
+
+So the model knows each state's ceiling and how much of the year's money each deputy has
+left. This took the next-month error from 8.0% to 7.0%, and the December error from about
+16% to 9%. A bootstrap over months puts the gain just short of 95% confidence.
+
+The model is gradient boosting. Before adding the ceiling, we also trained a Transformer and
+a GRU on five years of history per deputy. On the same test, they did no better than the
+trees: 8.7% and 8.1% for the next month, against 8.0%. The simpler model stayed.
 
 Limitations:
 
 - One month ahead, the model loses to the simple guess in 2020, the first pandemic year.
-- In October 2026, invoices already exceed the top of the forecast range.
 - The backtest assumes that the last known month is complete. Late invoices will make real
   forecasts worse.
 - Forecasts are nominal, not adjusted for inflation.
 
 ### The pandemic
 
-2020 stays in both the training data and the backtest. We tested two alternatives on 2021
-to 2026, and neither changed the next-month error by much: 6.9% as it is, 6.7% without the
+2020 stays in both the training data and the backtest. Before adding the ceiling, we tested
+two alternatives on 2021 to 2026, and neither changed the next-month error by much: 6.9% as it is, 6.7% without the
 pandemic months, and 6.7% with a pandemic yes/no variable. That variable cannot help in
 2020 either, because it is always zero before then.
 
 Instead, the pandemic is a result. Models that know nothing after February 2020 predict the
-rest of the year, and actual spending came in 18% lower, about R$ 31 million. In four
-ordinary years, actual spending was between 2% below and 16% above the same kind of
+rest of the year, and actual spending came in 20% lower, about R$ 36 million. In four
+ordinary years, actual spending was between 8% below and 11% above the same kind of
 estimate, so the size of the drop is approximate.
 To reproduce it, run `uv run python -m pipeline.pandemic`.
 
 ### Outside variables
 
-We tested six monthly series, each used only from the date it would have been published:
+Before adding the ceiling, we tested six monthly series, each used only from the date it would have been published:
 votes and events in the Chamber, domestic air passengers (ANAC), and economic activity,
 unemployment and the dollar (Central Bank). As a correction to the model, the best one took
 the next-month error from 8.0% to 7.9%, and all six together raised it to 8.4%. None is

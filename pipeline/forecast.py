@@ -11,6 +11,7 @@ import numpy as np
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingRegressor
 
+from pipeline.ceiling import monthly_ceilings
 from pipeline.clean import CLEAN
 
 TEST_YEARS = range(2019, 2027)
@@ -19,6 +20,8 @@ HORIZONS = (1, 2, 3)
 LAST_COMPLETE = 2026 * 12 + 8  # September 2026, as year * 12 + (month - 1)
 LEVELS = ["lag1", "lag2", "lag3", "same_month", "mean3", "mean6", "mean12", "peers"]
 CALENDAR = ["month", "election_year", "months_to_election", "term_month"]
+# Unspent money adds up during the year and is lost on 31 December.
+ALLOWANCE = ["ceiling_known", "balance", "room", "room_per_month"]
 # Keeps ratios stable for deputies who spend close to nothing.
 MIN_SCALE = 2000
 
@@ -28,20 +31,24 @@ def monthly_panel(horizon: int) -> pl.DataFrame:
 
     Runs `horizon` months past the last complete one; `y` is null there.
     """
-    spend = (
+    people = (
         pl.scan_parquet(CLEAN / "*.parquet")
         .filter(pl.col("is_person"))
         .with_columns(t=pl.col("year").cast(pl.Int32) * 12 + pl.col("month") - 1)
         .filter(pl.col("t") <= LAST_COMPLETE)
-        .group_by("deputy_id", "t")
-        .agg(y=pl.sum("amount").round(2))
-        .collect()
     )
+    spend = people.group_by("deputy_id", "t").agg(y=pl.sum("amount").round(2)).collect()
+    states = people.drop_nulls("state").sort("t").group_by("deputy_id").agg(pl.last("state")).collect()
     months = pl.DataFrame({"t": range(spend["t"].min(), LAST_COMPLETE + horizon + 1)}, schema={"t": pl.Int32})
     panel = (
         spend.select("deputy_id").unique().join(months, how="cross")
         .join(spend, on=["deputy_id", "t"], how="left")
-        .with_columns(y=pl.when(pl.col("t") <= LAST_COMPLETE).then(pl.col("y").fill_null(0)))
+        .join(states, on="deputy_id", how="left")
+        .join(monthly_ceilings(months["t"].min(), months["t"].max()), on=["state", "t"], how="left")
+        .with_columns(
+            pl.col("ceiling").fill_null(pl.col("ceiling").mean().over("t")),
+            y=pl.when(pl.col("t") <= LAST_COMPLETE).then(pl.col("y").fill_null(0)),
+        )
         .sort("deputy_id", "t")
     )
 
@@ -52,8 +59,19 @@ def monthly_panel(horizon: int) -> pl.DataFrame:
         return pl.col("y").shift(horizon).rolling_mean(n).over("deputy_id")
 
     year, month = pl.col("t") // 12, pl.col("t") % 12 + 1
+    in_year = ["deputy_id", year]
+    in_office = (pl.col("y").fill_null(0) > 0).cum_sum().over(in_year) > 0
+    earned = pl.when(in_office).then("ceiling").otherwise(0).cum_sum().over(in_year)
+    same_year = month > horizon
     return (
-        panel.with_columns(
+        panel.with_columns(left=earned - pl.col("y").fill_null(0).cum_sum().over(in_year))
+        .with_columns(
+            ceiling_known=pl.col("ceiling").shift(horizon).over("deputy_id"),
+            balance=pl.when(same_year).then(pl.col("left").shift(horizon).over("deputy_id")).otherwise(0),
+        )
+        .with_columns(room=pl.col("balance") + pl.col("ceiling_known") * pl.min_horizontal(month, horizon))
+        .with_columns(room_per_month=pl.col("room") / (13 - month))
+        .with_columns(
             lag1=lag(horizon), lag2=lag(horizon + 1), lag3=lag(horizon + 2), same_month=lag(12),
             mean3=mean(3), mean6=mean(6), mean12=mean(12),
             year=year, month=month,
@@ -74,7 +92,8 @@ def monthly_panel(horizon: int) -> pl.DataFrame:
 def inputs(panel: pl.DataFrame) -> np.ndarray:
     """Spending relative to the deputy's own recent level, so that price growth does not matter."""
     levels = panel.select((pl.col(c) / pl.col("scale")).clip(-1, 5) for c in LEVELS)
-    return levels.hstack(panel.select(*CALENDAR, "scale")).to_numpy()
+    allowance = panel.select((pl.col(c) / pl.col("scale")).clip(-3, 20) for c in ALLOWANCE)
+    return levels.hstack(allowance).hstack(panel.select(*CALENDAR, "scale")).to_numpy()
 
 
 def fit_predict(train: pl.DataFrame, test: pl.DataFrame) -> np.ndarray:

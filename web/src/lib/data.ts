@@ -28,6 +28,11 @@ export type Overview = {
   forecast: Forecast[];
   accuracy: Accuracy[];
   pandemic: Pandemic;
+  /** Shares in percent of the yearly ceiling, and percent changes before general elections. */
+  ceiling: {
+    years: { y: number; median: number; low: number; high: number; above90: number }[];
+    elections: { y: number; publicity: number; rest: number }[];
+  };
   categories: Category[];
   deputies: Record<string, Deputy[]>;
   stateMedians: Record<string, Record<string, (number | null)[]>>;

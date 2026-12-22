@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { isElectionYear, median, STATES, YEARS, type Deputy, type Overview } from "@/lib/data";
 import { SettingsProvider, useSettings, useUrlParams, type Lang } from "@/lib/settings";
+import { CeilingUse, PublicityBan } from "./Ceiling";
 import { DeputySwarm, Photo, rank, StateMap } from "./Deputies";
 import { History } from "./History";
 import { Outlook, TrackRecord } from "./Outlook";
@@ -57,6 +58,10 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
         <Summary data={data} />
         <div className="space-y-5">
           <History data={data} />
+          <div className="grid gap-5 lg:grid-cols-5">
+            <CeilingUse data={data} />
+            <PublicityBan data={data} />
+          </div>
           <div className="grid gap-5 lg:grid-cols-5">
             <Outlook data={data} />
             <TrackRecord data={data} />

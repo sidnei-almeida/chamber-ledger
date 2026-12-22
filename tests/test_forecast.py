@@ -16,7 +16,7 @@ def test_deputies_leave_the_panel_after_they_stop_spending(tmp_path, monkeypatch
         for deputy in range(2, 40) for t in months[:8]
     ]
     data = pl.DataFrame(rows).select(
-        "deputy_id", "amount", year=pl.col("t") // 12, month=pl.col("t") % 12 + 1, is_person=True
+        "deputy_id", "amount", year=pl.col("t") // 12, month=pl.col("t") % 12 + 1, is_person=True, state=pl.lit("SP")
     )
     data.write_parquet(tmp_path / "data.parquet")
     monkeypatch.setattr(forecast, "CLEAN", tmp_path)
