@@ -1,0 +1,12 @@
+[project]
+name = "chamber-ledger"
+version = "0.1.0"
+description = "Cleans the Brazilian Chamber of Deputies expense data and models it"
+requires-python = ">=3.12"
+dependencies = ["polars>=1.0", "scikit-learn>=1.5", "numpy>=2.0"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -1,0 +1,119 @@
+"""Raw yearly CSVs -> clean Parquet.
+
+Usage: uv run python -m pipeline.clean [year ...]
+"""
+
+import io
+import sys
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import polars as pl
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "data" / "raw"
+CLEAN = ROOT / "data" / "clean"
+URL = "https://www.camara.leg.br/cotas/Ano-{year}.csv.zip"
+YEARS = range(2009, 2027)
+
+# The source stores ordinary expenses as negative numbers, but these categories as
+# positive ones. In the clean data, spending is always positive and refunds negative.
+POSITIVE_IN_SOURCE = r"^(PASSAGEM AÉREA - (SIGEPA|RPA|MISSÃO OFICIAL)|COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA)"
+
+
+def download(year: int) -> Path:
+    path = RAW / f"{year}.zip"
+    if not path.exists():
+        RAW.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(URL.format(year=year), timeout=120) as response:
+            path.write_bytes(response.read())
+    return path
+
+
+def read_raw(path: Path) -> pl.DataFrame:
+    with zipfile.ZipFile(path) as archive:
+        content = archive.read(archive.namelist()[0])
+    return pl.read_csv(io.BytesIO(content), separator=";", infer_schema=False)
+
+
+def _text(column: str) -> pl.Expr:
+    value = pl.col(column).str.strip_chars()
+    return pl.when(value != "").then(value)
+
+
+def _number(column: str) -> pl.Expr:
+    return pl.col(column).str.replace(",", ".").cast(pl.Float64, strict=False).fill_null(0)
+
+
+def clean(raw: pl.DataFrame) -> pl.DataFrame:
+    sign = pl.when(pl.col("category").str.contains(POSITIVE_IN_SOURCE)).then(1).otherwise(-1)
+    return (
+        raw.select(
+            year=pl.col("numAno").cast(pl.Int16),
+            month=pl.col("numMes").cast(pl.Int8),
+            deputy_id=_text("nuDeputadoId").cast(pl.Int32),
+            name=_text("txNomeParlamentar"),
+            party=_text("sgPartido"),
+            state=_text("sgUF").replace("NA", None),
+            # Party leaderships spend too, but have no person behind them.
+            is_person=_text("cpf").is_not_null(),
+            category=_text("txtDescricao").str.strip_chars_end("."),
+            supplier=_text("txtFornecedor"),
+            supplier_id=_text("txtCNPJCPF").str.replace_all(r"\D", ""),
+            issued_on=_text("datEmissao").str.head(10).str.to_date(strict=False),
+            net=_number("vlrLiquido"),
+            disallowed=_number("vlrGlosa").abs(),
+            # "0" means that the source has no document id.
+            document_id=_text("ideDocumento").replace("0", None),
+            document_number=_text("txtNumero"),
+            passenger=_text("txtPassageiro"),
+            route=_text("txtTrecho"),
+            document_url=_text("urlDocumento"),
+        )
+        .with_columns(amount=(pl.col("net") * sign).round(2))
+        .drop("net")
+    )
+
+
+def validate(raw: pl.DataFrame, data: pl.DataFrame, year: int) -> None:
+    """Stops the load when the source changed in a way the cleaning does not expect."""
+    problems = []
+    if data.height != raw.height:
+        problems.append(f"row count changed from {raw.height} to {data.height}")
+    if (data["year"] != year).any():
+        problems.append("rows from another year")
+    if not data["month"].is_between(1, 12).all():
+        problems.append("invalid months")
+    for column in ("deputy_id", "category"):
+        if missing := data[column].null_count():
+            problems.append(f"{missing} rows without {column}")
+
+    totals = data.group_by("category").agg(pl.sum("amount"))
+    if (negative := totals.filter(pl.col("amount") < 0)).height:
+        problems.append(f"negative category totals: {negative['category'].to_list()}")
+    if problems:
+        raise ValueError(f"{year}: " + "; ".join(problems))
+
+
+def run(year: int) -> str:
+    raw = read_raw(download(year))
+    data = clean(raw)
+    validate(raw, data, year)
+    CLEAN.mkdir(parents=True, exist_ok=True)
+    data.write_parquet(CLEAN / f"{year}.parquet", compression="zstd")
+    return f"{year}: {data.height:,} rows, R$ {data['amount'].sum():,.0f}"
+
+
+if __name__ == "__main__":
+    years = [int(y) for y in sys.argv[1:]] or YEARS
+    failed = False
+    with ThreadPoolExecutor(4) as pool:
+        for year, job in [(y, pool.submit(run, y)) for y in years]:
+            try:
+                print(job.result())
+            except Exception as error:
+                failed = True
+                print(f"FAILED {year}: {error}")
+    sys.exit(failed)
