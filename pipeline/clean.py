@@ -22,6 +22,9 @@ YEARS = range(2009, 2027)
 # positive ones. In the clean data, spending is always positive and refunds negative.
 POSITIVE_IN_SOURCE = r"^(PASSAGEM AÉREA - (SIGEPA|RPA|MISSÃO OFICIAL)|COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA)"
 
+# Sole traders often have their owner's CPF, a personal id, in the business name.
+CPF = r"\b\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}\b"
+
 
 def download(year: int) -> Path:
     path = RAW / f"{year}.zip"
@@ -43,6 +46,13 @@ def _text(column: str) -> pl.Expr:
     return pl.when(value != "").then(value)
 
 
+def _without_cpf(column: str) -> pl.Expr:
+    value = pl.col(column).str.strip_chars()
+    cleaned = value.str.replace_all(CPF, "").str.strip_chars(" -–/.,:()")
+    value = pl.when(value.str.contains(CPF)).then(cleaned).otherwise(value)
+    return pl.when(value != "").then(value)
+
+
 def _number(column: str) -> pl.Expr:
     return pl.col(column).str.replace(",", ".").cast(pl.Float64, strict=False).fill_null(0)
 
@@ -54,13 +64,15 @@ def clean(raw: pl.DataFrame) -> pl.DataFrame:
             year=pl.col("numAno").cast(pl.Int16),
             month=pl.col("numMes").cast(pl.Int8),
             deputy_id=_text("nuDeputadoId").cast(pl.Int32),
+            # The id used by the open-data API and by the official photos.
+            registry_id=_text("ideCadastro").cast(pl.Int32, strict=False),
             name=_text("txNomeParlamentar"),
             party=_text("sgPartido"),
             state=_text("sgUF").replace("NA", None),
             # Party leaderships spend too, but have no person behind them.
             is_person=_text("cpf").is_not_null(),
             category=_text("txtDescricao").str.strip_chars_end("."),
-            supplier=_text("txtFornecedor"),
+            supplier=_without_cpf("txtFornecedor"),
             supplier_id=_text("txtCNPJCPF").str.replace_all(r"\D", ""),
             issued_on=_text("datEmissao").str.head(10).str.to_date(strict=False),
             net=_number("vlrLiquido"),

@@ -1,0 +1,216 @@
+"""Clean Parquet -> the JSON files behind the dashboard.
+
+Usage: uv run python -m pipeline.export
+"""
+
+import json
+import urllib.request
+from collections import defaultdict
+from datetime import date
+
+import polars as pl
+
+from pipeline.clean import CLEAN, RAW, ROOT
+from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, forecast_total, scores
+from pipeline.pandemic import summary as pandemic_summary
+
+OUT = ROOT / "web" / "public" / "data"
+DETAIL_YEARS = range(2023, 2027)
+IPCA_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=01/01/2009"
+
+CATEGORIES = {
+    "DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR": ("publicity", "Divulgação do mandato", "Publicity"),
+    "LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES": ("cars", "Aluguel de veículos", "Vehicle rental"),
+    "MANUTENÇÃO DE ESCRITÓRIO DE APOIO À ATIVIDADE PARLAMENTAR": ("office", "Escritório de apoio", "Local office"),
+    "COMBUSTÍVEIS E LUBRIFICANTES": ("fuel", "Combustível", "Fuel"),
+    "HOSPEDAGEM ,EXCETO DO PARLAMENTAR NO DISTRITO FEDERAL": ("hotels", "Hospedagem", "Hotels"),
+    "TELEFONIA": ("phone", "Telefonia", "Phone"),
+    "LOCAÇÃO OU FRETAMENTO DE AERONAVES": ("aircraft", "Fretamento de aeronaves", "Aircraft charter"),
+    "SERVIÇO DE SEGURANÇA PRESTADO POR EMPRESA ESPECIALIZADA": ("security", "Segurança", "Security"),
+    "FORNECIMENTO DE ALIMENTAÇÃO DO PARLAMENTAR": ("meals", "Alimentação", "Meals"),
+}
+AIR = ("air", "Passagens aéreas", "Air tickets")
+OTHER = ("other", "Outras", "Other")
+
+
+def price_factors() -> pl.DataFrame:
+    """Multipliers that bring each month to the prices of the latest published month."""
+    path = RAW / "ipca.json"
+    if not path.exists():
+        with urllib.request.urlopen(IPCA_URL, timeout=60) as response:
+            path.write_bytes(response.read())
+    index, rows = 1.0, []
+    for item in json.loads(path.read_text()):
+        _, month, year = item["data"].split("/")
+        index *= 1 + float(item["valor"]) / 100
+        rows.append((int(year) * 12 + int(month) - 1, index))
+    latest = rows[-1]
+    # Months without a published index yet are already at current prices.
+    rows += [(t, latest[1]) for t in range(latest[0] + 1, latest[0] + 13)]
+    return pl.DataFrame(rows, schema={"t": pl.Int32, "i": pl.Float64}, orient="row").select(
+        "t", factor=latest[1] / pl.col("i")
+    )
+
+
+def load() -> pl.DataFrame:
+    def label(position: int) -> pl.Expr:
+        return (
+            pl.when(pl.col("category").str.starts_with("PASSAGEM AÉREA")).then(pl.lit(AIR[position]))
+            .otherwise(pl.col("category").replace_strict(
+                {k: v[position] for k, v in CATEGORIES.items()}, default=OTHER[position], return_dtype=pl.String
+            ))
+        )
+
+    return (
+        pl.read_parquet(CLEAN / "*.parquet")
+        .with_columns(t=pl.col("year").cast(pl.Int32) * 12 + pl.col("month") - 1, cat=label(0))
+        .join(price_factors(), on="t", how="left")
+        .with_columns(real=pl.col("amount") * pl.col("factor"))
+    )
+
+
+def monthly(data: pl.DataFrame) -> list[dict]:
+    totals = data.group_by("year", "month").agg(v=pl.sum("amount").round(0), r=pl.sum("real").round(0))
+    return totals.sort("year", "month").rename({"year": "y", "month": "m"}).to_dicts()
+
+
+def categories(data: pl.DataFrame) -> list[dict]:
+    names = {k: (pt, en) for k, pt, en in [*CATEGORIES.values(), AIR, OTHER]}
+    by_year = data.group_by("cat", "year").agg(v=pl.sum("amount").round(0), r=pl.sum("real").round(0))
+    result = [
+        {
+            "key": key, "pt": names[key][0], "en": names[key][1],
+            "years": {str(row["year"]): [row["v"], row["r"]] for row in group.to_dicts()},
+        }
+        for (key,), group in by_year.group_by("cat")
+    ]
+    return sorted(result, key=lambda c: -sum(v for v, _ in c["years"].values()))
+
+
+def deputies(data: pl.DataFrame) -> dict[str, list[dict]]:
+    """Per year. `a` is the average month, over complete months with spending."""
+    people = data.filter(pl.col("is_person"))
+    months = (
+        people.filter(pl.col("t") <= LAST_COMPLETE)
+        .group_by("deputy_id", "year", "t").agg(pl.sum("amount", "real")).filter(pl.col("amount") > 0)
+        .group_by("deputy_id", "year")
+        .agg(a=pl.mean("amount").round(0), ar=pl.mean("real").round(0), m=pl.len())
+    )
+    table = (
+        people.sort("t").group_by("deputy_id", "year")
+        .agg(
+            rid=pl.last("registry_id"), n=pl.last("name"), p=pl.last("party"), uf=pl.last("state"),
+            v=pl.sum("amount").round(0), r=pl.sum("real").round(0),
+        )
+        .join(months, on=["deputy_id", "year"])
+        .rename({"deputy_id": "id"})
+        .sort("v", descending=True)
+    )
+    return {str(y): table.filter(pl.col("year") == y).drop("year").to_dicts() for y in DETAIL_YEARS}
+
+
+def state_medians(data: pl.DataFrame) -> dict[str, dict[str, list]]:
+    """Median spending per state and month among deputies who spent that month."""
+    medians = (
+        data.filter(pl.col("is_person"))
+        .group_by("state", "year", "month", "deputy_id").agg(pl.sum("amount"))
+        .filter(pl.col("amount") > 0)
+        .group_by("state", "year", "month").agg(pl.median("amount").round(0))
+    )
+    result: dict = defaultdict(lambda: defaultdict(lambda: [None] * 12))
+    for row in medians.drop_nulls("state").to_dicts():
+        result[row["state"]][str(row["year"])][row["month"] - 1] = row["amount"]
+    return result
+
+
+def write(path: str, content) -> None:
+    file = OUT / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")))
+
+
+def write_details(data: pl.DataFrame) -> int:
+    """One file per deputy, loaded when the reader opens a profile."""
+    people = data.filter(pl.col("is_person"))
+    files: dict = defaultdict(lambda: defaultdict(dict))
+
+    for row in people.group_by("deputy_id", "year", "month").agg(pl.sum("amount").round(0)).to_dicts():
+        year = files[row["deputy_id"]][str(row["year"])]
+        year.setdefault("months", [0] * 12)[row["month"] - 1] = row["amount"]
+
+    for row in people.group_by("deputy_id", "year", "cat").agg(pl.sum("amount").round(0)).to_dicts():
+        files[row["deputy_id"]][str(row["year"])].setdefault("cats", {})[row["cat"]] = row["amount"]
+
+    # Supplier ids are left out: some are the CPF of private individuals.
+    suppliers = (
+        people.group_by("deputy_id", "year", "supplier_id")
+        .agg(pl.first("supplier"), v=pl.sum("amount").round(0), n=pl.len())
+        .sort("v", descending=True).group_by("deputy_id", "year", maintain_order=True).head(5)
+    )
+    for row in suppliers.to_dicts():
+        files[row["deputy_id"]][str(row["year"])].setdefault("suppliers", []).append(
+            [row["supplier"], row["v"], row["n"]]
+        )
+
+    largest = (
+        people.sort("amount", descending=True).group_by("deputy_id", "year", maintain_order=True).head(5)
+    )
+    for row in largest.to_dicts():
+        files[row["deputy_id"]][str(row["year"])].setdefault("top", []).append({
+            "d": row["issued_on"].isoformat() if row["issued_on"] else None,
+            "c": row["cat"], "s": row["supplier"], "v": row["amount"], "u": row["document_url"],
+        })
+
+    for deputy_id, years in files.items():
+        write(f"deputies/{deputy_id}.json", years)
+    return len(files)
+
+
+def forecasts(data: pl.DataFrame) -> tuple[list[dict], list[dict]]:
+    received = {
+        (row["year"], row["month"]): row["amount"]
+        for row in data.filter(pl.col("is_person")).group_by("year", "month").agg(pl.sum("amount")).to_dicts()
+    }
+    future, accuracy = [], []
+    for horizon in HORIZONS:
+        history = backtest(horizon)
+        item = forecast_total(horizon, history)
+        future.append({
+            "y": item["year"], "m": item["month"], "v": round(item["value"]),
+            "lo": round(item["low"]), "hi": round(item["high"]),
+            "received": round(received.get((item["year"], item["month"]), 0)),
+        })
+        table = scores(history).filter(pl.col("level") == "total")
+        accuracy.append({
+            "horizon": horizon,
+            **{name: round(table[name].mean(), 1) for name in ("naive", "model")},
+            "years": table.select("year", "naive", "model").to_dicts() if horizon == 1 else [],
+        })
+    return future, accuracy
+
+
+def main() -> None:
+    data = load()
+    recent = data.filter(pl.col("year").is_in(list(DETAIL_YEARS)))
+    future, accuracy = forecasts(data)
+    write("overview.json", {
+        "generated": date.today().isoformat(),
+        "lastComplete": [LAST_COMPLETE // 12, LAST_COMPLETE % 12 + 1],
+        "rows": data.height,
+        "monthly": monthly(data),
+        "forecast": future,
+        "accuracy": accuracy,
+        "pandemic": pandemic_summary(),
+        "categories": categories(recent),
+        "deputies": deputies(recent),
+        "stateMedians": state_medians(recent),
+        "linked": {
+            str(row["year"]): round(row["linked"], 3)
+            for row in recent.group_by("year").agg(linked=pl.col("document_url").is_not_null().mean()).to_dicts()
+        },
+    })
+    print(f"Wrote overview.json and {write_details(recent)} deputy files to {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

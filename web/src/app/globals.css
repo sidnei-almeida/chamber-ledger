@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-body), system-ui, sans-serif;
+}
+
+@theme static {
+  --color-page: #f5f7f5;
+  --color-ink: #14211b;
+  --color-muted: #59665f;
+  --color-line: #dce2de;
+  --color-grid: #e8ece9;
+  --color-band: #edf1ee;
+  --color-accent: #0f7a4f;
+  --color-second: #7b3fa0;
+}
+
+html { color-scheme: light; }
+html:has(dialog[open]) { overflow: hidden; }
+body { background: var(--color-page); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+button, select { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+svg g:focus-visible > rect:first-child { stroke: var(--color-ink); }
+
+.profile::backdrop { background: rgb(20 33 27 / 0.4); }
+@media (prefers-reduced-motion: no-preference) {
+  .profile[open] { animation: slide 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes slide { from { transform: translateX(48px); opacity: 0; } }
+}

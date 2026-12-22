@@ -1,0 +1,61 @@
+export type Month = { y: number; m: number; v: number; r: number };
+export type Forecast = { y: number; m: number; v: number; lo: number; hi: number; received: number };
+export type Accuracy = {
+  horizon: number;
+  naive: number;
+  model: number;
+  years: { year: number; naive: number; model: number }[];
+};
+/** 2020 as it happened, against what the model expected in February. */
+export type Pandemic = {
+  year: number;
+  months: { m: number; v: number; expected: number | null }[];
+  gap: number;
+  gapPercent: number;
+  ordinary: [number, number];
+};
+export type Category = { key: string; pt: string; en: string; years: Record<string, [number, number]> };
+/** `v`/`r`: year total, nominal/real. `a`/`ar`: average month. `m`: months counted in the average. */
+export type Deputy = {
+  id: number; rid: number; n: string; p: string | null; uf: string | null;
+  v: number; r: number; a: number; ar: number; m: number;
+};
+export type Overview = {
+  generated: string;
+  lastComplete: [number, number];
+  rows: number;
+  monthly: Month[];
+  forecast: Forecast[];
+  accuracy: Accuracy[];
+  pandemic: Pandemic;
+  categories: Category[];
+  deputies: Record<string, Deputy[]>;
+  stateMedians: Record<string, Record<string, (number | null)[]>>;
+  linked: Record<string, number>;
+};
+export type DeputyYear = {
+  months: number[];
+  cats: Record<string, number>;
+  suppliers: [string | null, number, number][];
+  top: { d: string | null; c: string; s: string | null; v: number; u: string | null }[];
+};
+
+export const YEARS = [2026, 2025, 2024, 2023];
+/** Averages over fewer months than this say little about a deputy. */
+export const MIN_MONTHS = 3;
+export const isElectionYear = (year: number) => year % 4 === 2;
+
+export function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+export const STATES: Record<string, string> = {
+  AC: "Acre", AL: "Alagoas", AM: "Amazonas", AP: "Amapá", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal",
+  ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MG: "Minas Gerais", MS: "Mato Grosso do Sul",
+  MT: "Mato Grosso", PA: "Pará", PB: "Paraíba", PE: "Pernambuco", PI: "Piauí", PR: "Paraná",
+  RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RO: "Rondônia", RR: "Roraima", RS: "Rio Grande do Sul",
+  SC: "Santa Catarina", SE: "Sergipe", SP: "São Paulo", TO: "Tocantins",
+};

@@ -3,8 +3,8 @@
 Where Brazil's federal deputies spend their public expense allowance, which expenses
 look unusual, and what to expect next.
 
-> **Status:** early. The data pipeline and the forecasting backtest work. The dashboard,
-> the alerts and the question-answering agent are not built yet.
+> **Status:** in development. The pipeline, the database load, the forecasts and the first
+> dashboard page work. The question-answering agent is not built yet.
 
 ## Data
 
@@ -21,34 +21,79 @@ A load stops if row counts change or a category total turns negative.
 
 ## Forecasting
 
-One month ahead, for 2019 to 2026. Each year is predicted by a model trained only on
-earlier years. The error is WAPE, averaged over the eight years; lower is better.
+The Chamber's monthly total, for 2019 to 2026. Each year is predicted by models trained
+only on earlier years. The error is WAPE, averaged over the eight years; lower is better.
 
-| | Repeat last month | 3-month mean | Model |
-|---|---|---|---|
-| Chamber total | 12.5% | 15.5% | **9.3%** |
-| Each deputy | 37.1% | 39.7% | **31.2%** |
+| | Repeat last known month | Model |
+|---|---|---|
+| Next month | 13.9% | **8.0%** |
+| Three months ahead | 24.5% | **9.5%** |
 
 Spending falls sharply before each general election and rebounds in October, which is
-where the model gains most (2022 total: 7.5% against 17.8%).
+where the model gains most.
+
+The model is gradient boosting. We also trained a Transformer and a GRU on five years of
+history per deputy. On the same test, they did no better: 8.7% and 8.1% for the next
+month, 10.4% and 9.5% three months ahead. The simpler model stays.
 
 Limitations:
 
-- For the 2023 total, the first year of a new term, repeating last month was better
-  (12.2% against 16.5%).
-- The backtest assumes that the previous month is complete. Late invoices will make real
+- One month ahead, the model loses to the simple guess in 2020, the first pandemic year.
+- In October 2026, invoices already exceed the top of the forecast range.
+- The backtest assumes that the last known month is complete. Late invoices will make real
   forecasts worse.
-- Values are nominal, not adjusted for inflation.
-- The error per deputy is too high for a point forecast. It is meant for expected ranges.
+- Forecasts are nominal, not adjusted for inflation.
+
+### The pandemic
+
+2020 stays in both the training data and the backtest. We tested two alternatives on 2021
+to 2026, and neither changed the next-month error by much: 6.9% as it is, 6.7% without the
+pandemic months, and 6.7% with a pandemic yes/no variable. That variable cannot help in
+2020 either, because it is always zero before then.
+
+Instead, the pandemic is a result. Models that know nothing after February 2020 predict the
+rest of the year, and actual spending came in 18% lower, about R$ 31 million. In four
+ordinary years, actual spending was between 2% below and 16% above the same kind of
+estimate, so the size of the drop is approximate.
+To reproduce it, run `uv run python -m pipeline.pandemic`.
+
+### Outside variables
+
+We tested six monthly series, each used only from the date it would have been published:
+votes and events in the Chamber, domestic air passengers (ANAC), and economic activity,
+unemployment and the dollar (Central Bank). As a correction to the model, the best one took
+the next-month error from 8.0% to 7.9%, and all six together raised it to 8.4%. None is
+used. This does not mean that they have no effect on spending, only that they do not
+predict it better than past spending does.
+
+The forecast therefore assumes no new shock. In a new crisis it would miss the first
+months, as it did in 2020.
+
+## Database
+
+Postgres on [Neon](https://neon.com), about 375 MB: monthly totals since 2009 and single
+expenses since 2023. Older expenses stay in Parquet, for training. A load writes only the
+rows that changed, in one transaction, and stops if more than 5% of the expenses would
+disappear. The CPF of private suppliers, a personal
+id, is removed, including from business names.
 
 ## Run it
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/) and Node.js 20.9 or later.
 
 ```bash
 uv run python -m pipeline.clean      # download and clean all years (about 170 MB)
-uv run python -m pipeline.backtest   # reproduce the table above
+uv run python -m pipeline.forecast   # reproduce the forecast table
+uv run python -m pipeline.export     # write the dashboard's data files
 uv run pytest
+
+cd web && npm install && npm run dev # http://localhost:3000
+```
+
+To load the database, copy `.env.example` to `.env`, set `NEON_URL`, and run:
+
+```bash
+uv run --env-file .env python -m pipeline.load
 ```
 
 ## Reading the results
