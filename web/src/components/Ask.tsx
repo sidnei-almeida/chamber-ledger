@@ -363,7 +363,7 @@ function Bars({ result }: { result: Result }) {
   const group = result.groups[0], few = 5;
   return (
     <>
-      <Rows className="[&>li]:h-[calc(34*var(--u))] [&>li]:flex-none [&>li]:grid-cols-[minmax(0,40%)_1fr_auto] [&>li]:text-[length:calc(14*var(--u))]" items={result.rows.slice(0, all ? undefined : few).map((row, i) => {
+      <Rows className="flex-none! grid-cols-[minmax(0,40%)_1fr_auto]! [&>li]:h-[calc(34*var(--u))] [&>li]:text-[length:calc(14*var(--u))]" items={result.rows.slice(0, all ? undefined : few).map((row, i) => {
         const value = Number(row.value);
         return { key: String(i), rank: i + 1, name: labels.name(group, row[group]), value, text: labels.short(value), hint: `${labels.name(group, row[group])}|${labels.full(value)}` };
       })} />

@@ -107,9 +107,9 @@ def shrunk(old: dict, new: dict) -> list[str]:
     def month(pair: list[int]) -> int:
         return pair[0] * 12 + pair[1] - 1
 
-    def cards(data: dict) -> list[int]:
+    def cards(data: dict) -> list[int | None]:
         units = [values for key, values in data["cards"].items() if key not in ("first", "secret", "officeSecret")]
-        return [sum(v or 0 for v in values) for values in zip(*units, strict=True)]
+        return [None if values[0] is None else sum(values) for values in zip(*units, strict=True)]
 
     def ministers(data: dict) -> list[int]:
         trips = [0] * len(data["travel"])
@@ -121,10 +121,16 @@ def shrunk(old: dict, new: dict) -> list[str]:
     first, first_card = month(old["first"]), month(old["cards"]["first"])
     # Months that were still filling up count by what had arrived.
     arrived = [data["travel"] + [f["received"] for f in data["forecast"]] for data in (old, new)]
+    bills, new_bills = cards(old), cards(new)
+    # A recent bill may go away for a while, when the portal puts it in its right month. The page says so.
+    bills = [
+        None if i >= len(bills) - 12 and i < len(new_bills) and new_bills[i] is None else value
+        for i, value in enumerate(bills)
+    ]
     lost = []
     for name, start, before, now in (
         ("travel", first, *arrived), ("trips", first, old["trips"], new["trips"]),
-        ("ministers' trips", first, ministers(old), ministers(new)), ("cards", first_card, cards(old), cards(new)),
+        ("ministers' trips", first, ministers(old), ministers(new)), ("cards", first_card, bills, new_bills),
     ):
         # Only the months that the old one had. A shorter new one counts as less.
         now = now[:len(before)] + [0] * (len(before) - len(now))
@@ -134,7 +140,7 @@ def shrunk(old: dict, new: dict) -> list[str]:
         settled = {"ministers' trips": 0, "travel": len(old["travel"])}.get(name, len(before))
         lost += [
             f"{name} in {m % 12 + 1}/{m // 12}" for m, (a, b) in enumerate(zip(before[:settled], now, strict=False), start)
-            if b < a * (1 - MAX_REMOVED_MONTH)
+            if (b or 0) < (a or 0) * (1 - MAX_REMOVED_MONTH)
         ]
     return lost
 

@@ -1,6 +1,12 @@
+import io
+import traceback
+import zipfile
+from email.message import EmailMessage
+
 import polars as pl
 import pytest
 
+from pipeline import clean as source
 from pipeline.clean import clean, validate
 
 BASE = {
@@ -45,3 +51,37 @@ def test_personal_ids_are_removed_from_supplier_names():
     data = clean(frame(*({"txtFornecedor": n} for n in names)))
     assert data["supplier"].to_list() == ["JOAO DA SILVA", "MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A.",
                                           "JOSE LIMA", "ANA REIS", "RUI", "LIA", "BAR LTDA:12345678000199"]
+
+
+def archive(path, *changes):
+    rows = [BASE.keys(), *({**BASE, **c}.values() for c in changes)]
+    with zipfile.ZipFile(path, "w") as file:
+        file.writestr("Ano-2025.csv", "\n".join(";".join(f'"{v}"' for v in row) for row in rows) + "\n")
+    return path
+
+
+def test_a_broken_file_does_not_put_its_rows_in_the_log(tmp_path, monkeypatch):
+    path = archive(tmp_path / "2025.zip", {}, {"numMes": "JOSE 123.456.789-09"})
+    monkeypatch.setattr(source, "refresh", lambda *_: path)
+    with pytest.raises(ValueError, match="run") as error:
+        source.run(2025)
+    assert "JOSE" not in "".join(traceback.format_exception(error.value))
+
+
+def test_a_stray_quote_does_not_swallow_the_lines_after_it(tmp_path):
+    many = [{}] * 1500
+    # A line break inside a value is fine, even at its end.
+    assert source.read_raw(archive(tmp_path / "a.zip", *many, {"txtTrecho": "GRU\nBSB\n"}, *many)).height == 3001
+    for name in ('JO"SE', '"JOSE', 'JOSE"'):
+        with pytest.raises((ValueError, pl.exceptions.PolarsError)):
+            source.read_raw(archive(tmp_path / "b.zip", *many, {"txtFornecedor": name}, *many))
+
+
+def test_only_zip_files_must_be_zip_files(tmp_path, monkeypatch):
+    class Answer(io.BytesIO):
+        headers = EmailMessage()
+
+    monkeypatch.setattr(source.urllib.request, "urlopen", lambda *_, **__: Answer(b"[]"))
+    assert source.refresh(tmp_path / "ipca.json", "https://example.org/ipca").read_bytes() == b"[]"
+    with pytest.raises(ValueError, match="zip"):
+        source.refresh(tmp_path / "2025.zip", "https://example.org/2025")

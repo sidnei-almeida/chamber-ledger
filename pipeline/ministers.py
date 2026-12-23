@@ -2,8 +2,6 @@
 
 from datetime import date
 
-START, END = date(2019, 1, 1), date(2019, 12, 31)
-
 MINISTRIES = {
     "Advocacia-Geral da União": ("AGU", "Attorney General"),
     "Banco Central do Brasil - Orçamento Fiscal e Seguridade Social": ("Banco Central", "Central Bank"),
@@ -109,15 +107,23 @@ KNOWN_AS = {
     "MARCO EDSON GONCALVES DIAS": "Gonçalves Dias", "LAERCIO PORTELA DELGADO": "Laércio Portela", "FRANCISCO TADEU BARBOSA DE ALENCAR": "Tadeu Alencar",
 }
 
-# In office for only a part of 2019, when the portal did not mark ministers yet. The first four left
-# before it did. Jorge Oliveira worked in the Presidency before becoming a minister.
-IN_2019 = {
-    "GUSTAVO BEBIANNO ROCHA": (START, date(2019, 2, 18)),
-    "RICARDO VELEZ RODRIGUEZ": (START, date(2019, 4, 8)),
-    "CARLOS ALBERTO DOS SANTOS CRUZ": (START, date(2019, 6, 13)),
-    "FLORIANO PEIXOTO VIEIRA NETO": (date(2019, 2, 18), date(2019, 6, 21)),
-    "JORGE ANTONIO DE OLIVEIRA FRANCISCO": (date(2019, 6, 21), END),
+# Days in office of those whom the portal does not mark as ministers in every trip.
+IN_OFFICE = {
+    # There was no mark before August. The first four had left by then, and Jorge Oliveira worked in
+    # the Presidency before becoming a minister.
+    2019: {
+        "GUSTAVO BEBIANNO ROCHA": (date(2019, 1, 1), date(2019, 2, 18)),
+        "RICARDO VELEZ RODRIGUEZ": (date(2019, 1, 1), date(2019, 4, 8)),
+        "CARLOS ALBERTO DOS SANTOS CRUZ": (date(2019, 1, 1), date(2019, 6, 13)),
+        "FLORIANO PEIXOTO VIEIRA NETO": (date(2019, 2, 18), date(2019, 6, 21)),
+        "JORGE ANTONIO DE OLIVEIRA FRANCISCO": (date(2019, 6, 21), date(2019, 12, 31)),
+    },
+    # In office all year, but not marked in their first trips.
+    2023: dict.fromkeys(
+        ("MAURO LUIZ IECKER VIEIRA", "MARCIO COSTA MACEDO", "CARLOS ROBERTO LUPI"), (date(2023, 1, 1), date(2023, 12, 31)),
+    ),
 }
+
 # Ministries carry today's names in the portal, in old years too. These ministers led one with another name.
 ECONOMY, INFRASTRUCTURE = ("Economia", "Economy"), ("Infraestrutura", "Infrastructure")
 CITIZENSHIP, REGIONAL = ("Cidadania", "Citizenship"), ("Desenvolvimento Regional", "Regional Development")

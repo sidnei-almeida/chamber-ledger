@@ -44,14 +44,14 @@ export function Fade({ id, color, from = 0.42 }: { id: string; color: string; fr
   );
 }
 
-/** Names, a rail with the value as a point of light, and the amount. */
+/** Names, a rail with the value as a point of light, and the amount. The rails share a width, so that they compare. */
 export function Rows({ items, className = "" }: { items: { key: string; name: string; detail?: string; value: number; text: string; hint?: string; rank?: number }[]; className?: string }) {
   const largest = Math.max(...items.map((item) => Math.abs(item.value)), 1);
   const arrived = useEntrance(50) > 0;
   return (
-    <ul className={`flex min-h-0 flex-1 flex-col ${className}`}>
+    <ul className={`grid min-h-0 flex-1 auto-rows-[minmax(min-content,1fr)] grid-cols-[minmax(0,48%)_1fr_auto] gap-x-[calc(12*var(--u))] ${className}`}>
       {items.map((item, i) => (
-        <li key={item.key} data-hint={item.hint} className="group grid min-h-[calc(21*var(--u))] flex-1 grid-cols-[minmax(0,48%)_1fr_auto] items-center gap-x-[calc(12*var(--u))] text-[length:calc(13*var(--u))] leading-none">
+        <li key={item.key} data-hint={item.hint} className="group col-span-3 grid min-h-[calc(21*var(--u))] grid-cols-subgrid items-center text-[length:calc(13*var(--u))] leading-none">
           <span className="truncate py-0.5">{item.rank && <span className="mr-2.5 inline-block w-[calc(16*var(--u))] text-right text-muted">{item.rank}</span>}{item.name}{item.detail && <span className="mt-[calc(3*var(--u))] block truncate py-0.5 text-[length:calc(11.5*var(--u))] text-muted">{item.detail}</span>}</span>
           <span className="relative mr-1.5 h-px bg-line">
             <span
@@ -155,8 +155,12 @@ export function Close({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** On a touch screen the first tap is for reading, so a click there does not act. */
-export const byTouch = (e: React.MouseEvent) => (e.nativeEvent as PointerEvent).pointerType === "touch";
+let pressedWith = "";
+/**
+ * On a touch screen the first tap is for reading, so a click on a chart does not act there. The click
+ * itself does not tell: Safari says that a finger is a mouse.
+ */
+export const byTouch = () => pressedWith === "touch";
 
 /**
  * For charts that show what is under the pointer. `at` gets the distance from the left edge. A tap
@@ -167,6 +171,7 @@ export function pointing(at: (px: number) => void, away: () => void) {
   return {
     onPointerMove: point,
     onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => {
+      pressedWith = e.pointerType;
       point(e);
       const chart = e.currentTarget;
       if (e.pointerType === "touch") document.addEventListener("pointerdown", (next) => { if (!chart.contains(next.target as Node)) away(); }, { once: true, capture: true });

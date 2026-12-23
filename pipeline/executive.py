@@ -13,16 +13,16 @@ What the files do not tell on their own:
 - A card file carries the month of the bill, usually the one after the purchases. January 2023's
   file is December 2022's spending, of another president. The purchase dates tell the real month.
 
-The portal asks for proof of a human after some 50 files in a row. So this asks for one at a time,
-with a pause, and old card months are kept in `card_history.csv`. If it is refused, the run fails
-and the dashboard keeps what it had.
+The portal asks for proof of a human after some files in a row. So this asks for few, one at a time,
+with a pause: what is older than about two years of travel and half a year of cards is added up in
+`history/`. If it is refused, the run fails and the dashboard keeps what it had.
 
-Usage: uv run python -m pipeline.executive [--local | --history]
+Usage: uv run python -m pipeline.executive [--local] [--history]
        --local    works with the files that are already here, without asking the portal
-       --history  writes `card_history.csv` again, up to a year ago
+       --history  adds what has settled since to `history/`, once a year. Without that folder, it
+                  starts from the first year, with 180 files: use --local if they are here.
 """
 
-import io
 import json
 import sys
 import time
@@ -34,14 +34,14 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from pipeline.clean import ROOT, TODAY, discreet, refresh
+from pipeline.clean import ROOT, TODAY, discreet, read_csv, refresh
 from pipeline.export import OUT as SITE
 from pipeline.export import WEEKLY
-from pipeline.ministers import IN_2019, KNOWN_AS, LED, MINISTRIES, WITHOUT, short_name
+from pipeline.ministers import IN_OFFICE, KNOWN_AS, LED, MINISTRIES, WITHOUT, short_name
 
 RAW = ROOT / "data" / "raw" / "executive"
 OUT = SITE / WEEKLY
-HISTORY = Path(__file__).with_name("card_history.csv")
+HISTORY = Path(__file__).with_name("history")
 URL = "https://portaldatransparencia.gov.br/download-de-dados"
 
 PAUSE = 8.0
@@ -64,8 +64,6 @@ MINISTER = "CNE-0001"
 MINISTERS_FROM = 2019 * 12
 PANDEMIC = range(2020 * 12 + 2, 2022 * 12)
 FIRST_TEST = 2018 * 12
-# First months of a president who is not the one before. In 2027 it is the same.
-HANDOVERS = [2023 * 12]
 
 # Only these columns are used, and they are found by name.
 TRIP = {
@@ -97,10 +95,7 @@ def read(path: Path, member: str, columns: dict[str, str]) -> pl.DataFrame:
     with zipfile.ZipFile(path) as archive:
         name = next(n for n in archive.namelist() if n.endswith(member))
         text = archive.read(name).decode("latin-1").encode()
-    data = pl.read_csv(io.BytesIO(text), separator=";", infer_schema=False)
-    # Every line starts with a quote. One quote too many would take the lines after it into the same value.
-    if data.height != (lines := text.count(b'\n"')):
-        raise ValueError(f"{path.name}: {lines} lines, but {data.height} were read")
+    data = read_csv(text, path.name)
     missing = set(columns) - set(data.columns)
     if missing:
         raise ValueError(f"{path.name}: without the columns {sorted(missing)}")
@@ -131,9 +126,19 @@ def download(kind: str, name: str) -> Path | None:
     return path if path.exists() else None
 
 
-def travel_files() -> list[Path]:
+# The tables that `trips_of` makes, in `history/`.
+TRAVEL = ("totals", "ministers", "left_out")
+
+
+def kept(name: str) -> pl.DataFrame | None:
+    path = HISTORY / f"{name}.csv"
+    return pl.read_csv(path, schema_overrides={"t": pl.Int32, "n": pl.Int64, "lines": pl.Int32}) if path.exists() else None
+
+
+def travel_files(after: int, until: int) -> list[Path]:
+    """The file of each year after one and until another."""
     files = []
-    for year in range(FIRST // 12, TODAY.year + 1):
+    for year in range(after + 1, until + 1):
         path = download("viagens", str(year))
         if path:
             files.append(path)
@@ -156,33 +161,42 @@ def trips_of(path: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
             v=number("daily") + number("tickets") + number("other") - number("returned"),
         )
     )
+    year = int(path.stem)
     # All of them have been there since 2021. One that is gone was renamed, and would enter the totals.
     renamed = set(JOINED_LATER) - set(data["agency"])
-    if path.stem in ("2022", str(TODAY.year - 1)) and renamed:
+    if 2022 <= year < TODAY.year and renamed:
         raise ValueError(f"{path.name}: agencies to leave out were not found: {sorted(renamed)}")
     counted = ~pl.col("agency").is_in(JOINED_LATER) & (pl.col("days") <= MAX_DAYS)
     totals = data.filter(counted).group_by("t", "top").agg(pl.sum("v"), n=pl.len())
     left_out = data.filter(~counted).group_by("t").agg(pl.sum("v"))
-    ministers = data.filter(pl.col("role") == MINISTER)
-    if path.stem == "2019":
-        ministers = ministers_of_2019(data)
-    return totals, ministers.group_by("name", "top", "t").agg(pl.sum("v"), n=pl.len()), left_out
+    ministers = trips_of_ministers(data, year).group_by("name", "top", "t").agg(pl.sum("v"), n=pl.len())
+    return totals, ministers, left_out
 
 
-def ministers_of_2019(data: pl.DataFrame) -> pl.DataFrame:
-    """The code arrived in August. Who has it was a minister before it too, except for those in `IN_2019`."""
-    coded = data.filter(pl.col("role") == MINISTER).select("name", "top").unique()
-    dated = pl.DataFrame([(name, *dates) for name, dates in IN_2019.items()], schema=["name", "since", "until"], orient="row")
+def trips_of_ministers(data: pl.DataFrame, year: int) -> pl.DataFrame:
+    """By the role code, and by the dates of `IN_OFFICE` where the portal did not write it."""
+    coded = data.filter(pl.col("role") == MINISTER)
+    if year == 2019:
+        # The code arrived in August. Who has it was a minister before it too.
+        coded = data.join(coded.select("name", "top").unique(), on=["name", "top"], how="semi")
+    dated = pl.DataFrame(
+        [(name, *dates) for name, dates in IN_OFFICE.get(year, {}).items()],
+        schema={"name": pl.String, "since": pl.Date, "until": pl.Date}, orient="row",
+    )
     return pl.concat([
-        data.join(coded, on=["name", "top"], how="semi").join(dated, on="name", how="anti"),
+        coded.join(dated, on="name", how="anti"),
         data.join(dated, on="name").filter(pl.col("start").is_between("since", "until")).drop("since", "until"),
     ])
 
 
-def without_farewells(people: pl.DataFrame) -> pl.DataFrame:
-    """Drops the tickets home of ministers who left with a president, bought in the first month of the next one."""
-    first, last = pl.col("t").min().over("name"), pl.col("t").max().over("name")
-    return people.filter(~(pl.col("t").is_in(HANDOVERS) & (pl.col("t") == last) & (first < last)))
+def without_farewells(people: pl.DataFrame, last: int) -> pl.DataFrame:
+    """Drops the tickets home of ministers who left with a term, bought in the first month of the next one.
+
+    They are known by never travelling again, so this waits for three more months.
+    """
+    first_month = (pl.col("t") % 12 == 0) & ((pl.col("t") // 12 - 3) % 4 == 0) & (pl.col("t") + 3 <= last)
+    begin, end = pl.col("t").min().over("name"), pl.col("t").max().over("name")
+    return people.filter(~(first_month & (pl.col("t") == end) & (begin < end)))
 
 
 def purchase_month(data: pl.DataFrame) -> int:
@@ -216,17 +230,17 @@ def read_bills(bills: range, known: pl.DataFrame | None = None) -> pl.DataFrame:
             continue
         part = purchases(path)
         t = part["t"][0]
-        if t in months and not part.equals(months[t]):
-            # A late bill. Its lines are added to those of the month.
-            print(f"::warning::two card files for {t % 12 + 1}/{t // 12}")
-            part = pl.concat([months[t], part]).group_by("t", "unit").agg(pl.sum("v", "secret", "lines")).sort("unit")
+        # The bill of October 2026 came with October's purchases. The right one for a month is the next month's.
+        if t in months and t != bill - 1:
+            print(f"::warning::{path.stem} repeats the card purchases of {t % 12 + 1}/{t // 12}")
+            continue
         months[t] = part
     return pl.concat(months[t] for t in sorted(months))
 
 
 def cards() -> pl.DataFrame:
     """The Presidency's cards per month of purchase, checked."""
-    history = pl.read_csv(HISTORY).with_columns(pl.col("t", "lines").cast(pl.Int32))
+    history = kept("cards")
     settled = history["t"].max()
     data = read_bills(range(settled + 2, THIS_MONTH + 1), history)
     lines = dict(data.group_by("t").agg(pl.max("lines")).rows())
@@ -300,15 +314,29 @@ def series(data: pl.DataFrame, column: str, first: int, last: int) -> list[int]:
     return [round(found.get(t, 0)) for t in range(first, last + 1)]
 
 
+def write_history() -> None:
+    HISTORY.mkdir(exist_ok=True)
+    before = [kept(name) for name in TRAVEL]
+    after = FIRST // 12 - 1 if before[0] is None else before[0]["t"].max() // 12
+    parts = [trips_of(path) for path in travel_files(after, TODAY.year - 2)]
+    for name, old, *new in zip(TRAVEL, before, *parts, strict=True):
+        data = pl.concat([*([] if old is None else [old]), *new], how="vertical_relaxed").with_columns(pl.col("v").round(2))
+        data.sort(pl.exclude("v", "n")).write_csv(HISTORY / f"{name}.csv")
+    bills = kept("cards")
+    first = CARDS_FIRST if bills is None else bills["t"].max() + 2
+    read_bills(range(first, THIS_MONTH - 5), bills).write_csv(HISTORY / "cards.csv")
+
+
 def main() -> None:
-    files = travel_files()
+    history = [kept(name) for name in TRAVEL]
+    files = travel_files(history[0]["t"].max() // 12, TODAY.year)
     # Months are settled by the day the files were written, and not by today.
     updated = min(TODAY, *(made_on(path) for path in files[-2:]))
     if (TODAY - updated).days > MAX_AGE:
         raise ValueError(f"the portal's travel files are from {updated}")
     last = last_complete(updated)
     parts = [trips_of(path) for path in files]
-    totals, people, left_out = (pl.concat(tables) for tables in zip(*parts, strict=True))
+    totals, people, left_out = (pl.concat(tables, how="vertical_relaxed") for tables in zip(history, *parts, strict=True))
     amounts = series(totals, "v", FIRST, THIS_MONTH)
     known = last - FIRST + 1
     if min(amounts[:known]) <= 0:
@@ -331,7 +359,7 @@ def main() -> None:
         for (top,), group in totals.sort("top").group_by("top", maintain_order=True)
     ]
     # Once per term, so that who served two presidents has the ministry led under each of them.
-    people = without_farewells(people).filter(pl.col("t").is_between(MINISTERS_FROM, last)).with_columns(term=(pl.col("t") // 12 - 3) // 4)
+    people = without_farewells(people, last).filter(pl.col("t").is_between(MINISTERS_FROM, last)).with_columns(term=(pl.col("t") // 12 - 3) // 4)
     ministers = []
     for (name, _), group in people.sort("name", "t").group_by("name", "term", maintain_order=True):
         # Some led more than one ministry. The one with most trips names them.
@@ -361,7 +389,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if "--history" in sys.argv:
-        read_bills(range(CARDS_FIRST, THIS_MONTH - 11)).write_csv(HISTORY)
-    else:
-        main()
+    write_history() if "--history" in sys.argv else main()

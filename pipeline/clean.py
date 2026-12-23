@@ -15,8 +15,8 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
@@ -89,10 +89,19 @@ def refresh(path: Path, url: str, attempts: int = 4) -> Path:
     return path
 
 
+def read_csv(content: bytes, name: str) -> pl.DataFrame:
+    data = pl.read_csv(io.BytesIO(content), separator=";", infer_schema=False)
+    # Every line starts with a quote. One quote too many would take the lines after it into the same
+    # value, with no error. A quote and a semicolon only end a value that has a line break.
+    lines = content.count(b'\n"') - content.count(b'\n";')
+    if data.height != lines:
+        raise ValueError(f"{name}: {lines} lines, but {data.height} were read")
+    return data
+
+
 def read_raw(path: Path) -> pl.DataFrame:
     with zipfile.ZipFile(path) as archive:
-        content = archive.read(archive.namelist()[0])
-    return pl.read_csv(io.BytesIO(content), separator=";", infer_schema=False)
+        return read_csv(archive.read(archive.namelist()[0]), path.name)
 
 
 def _text(column: str) -> pl.Expr:

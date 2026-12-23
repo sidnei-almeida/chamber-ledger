@@ -148,7 +148,7 @@ The "Presidents" view compares two terms in today's money, using only the months
 
 ### What each government spends
 
-The same view has a second side, with the president's own government: travel, ministers and the Presidency's cards, from the [Transparency Portal](https://portaldatransparencia.gov.br) ([`pipeline/executive.py`](pipeline/executive.py)). A [weekly job](.github/workflows/update-executive.yml) reads 2 GB of files. It runs apart from the daily one, so a failure there never stops the Chamber's data.
+The same view has a second side, with the president's own government: travel, ministers and the Presidency's cards, from the [Transparency Portal](https://portaldatransparencia.gov.br) ([`pipeline/executive.py`](pipeline/executive.py)). A [weekly job](.github/workflows/update-executive.yml) asks for its newest files. It runs apart from the daily one, so a failure there never stops the Chamber's data.
 
 - **Only what can be compared.** The armed forces and the foreign ministry joined the travel system between 2015 and 2021. With them, the total would grow without anyone travelling more, so it leaves them out. Trips of over 90 days are left out too, because they take long to appear. The dashboard says how much all of it adds up to.
 - **Today's names.** The portal files old trips under the ministries of today. The ministers of 2019 to 2022 have the names that their ministries had.
@@ -156,7 +156,8 @@ The same view has a second side, with the president's own government: travel, mi
 - **Cards follow the purchase, not the bill.** January 2023's file holds December 2022's spending, of another president.
 - **Not included:** Air Force flights, which have no published price, and trips that the portal marks as not taken, even when part of them was paid (about 2%).
 - **Stops rather than publish a broken file.** The portal's files must be recent, keep their columns and agencies, and never show clearly less past spending than the last time (5% in a year, or 25% in a month).
-- **Asks little of the portal.** It wants proof of a human after some 50 files in a row, so old card months are kept in [`card_history.csv`](pipeline/card_history.csv) and the rest is asked for slowly.
+- **Asks little of the portal.** It wants proof of a human after a few files in a row, so settled years are kept added up in [`pipeline/history`](pipeline/history) and each run asks for eight files or so. Once a year, `python -m pipeline.executive --history` adds the year that settled.
+- **Needs a sign of life.** GitHub turns off the schedules of a public repository after 60 days without a commit, and sends an email about it. One click under Actions turns them on again.
 
 A trip is published only after its accounts are settled, so the last months are a forecast: the recent pace, with the season taken out and put back. Months from 2018 to 2026, predicted from earlier ones only. The pandemic is left out, and so is 2022, when repeating the year before would repeat it:
 
@@ -175,7 +176,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Node.js 22 or later.
 uv run python -m pipeline.clean      # download and clean every year (about 170 MB)
 uv run python -m pipeline.forecast   # reproduce the forecast
 uv run python -m pipeline.export     # write the dashboard's data files
-uv run python -m pipeline.executive  # the federal government (about 2 GB)
+uv run python -m pipeline.executive  # the federal government
 uv run pytest
 
 cd web && npm install && npm run dev # http://localhost:3000

@@ -22,7 +22,6 @@ from pipeline.executive import (
     download,
     forecast,
     last_complete,
-    ministers_of_2019,
     predict,
     purchase_month,
     purchases,
@@ -30,6 +29,7 @@ from pipeline.executive import (
     season,
     travel_files,
     trips_of,
+    trips_of_ministers,
     without_farewells,
 )
 
@@ -175,7 +175,7 @@ def test_who_was_a_minister_in_2019():
         ("JORGE ANTONIO DE OLIVEIRA FRANCISCO", house, "-1", date(2019, 1, 31)), ("JORGE ANTONIO DE OLIVEIRA FRANCISCO", house, "CNE-0001", date(2019, 9, 2)),
         ("SOMEONE", house, "-1", date(2019, 3, 1)), ("WEINTRAUB", house, "-1", date(2019, 2, 1)),
     ], schema=["name", "top", "role", "start"], orient="row")
-    assert sorted((name.split()[0], start.month) for name, _, _, start in ministers_of_2019(data).rows()) == [
+    assert sorted((name.split()[0], start.month) for name, _, _, start in trips_of_ministers(data, 2019).rows()) == [
         ("JORGE", 9), ("RICARDO", 1), ("WEINTRAUB", 5), ("WEINTRAUB", 9),
     ]
 
@@ -188,18 +188,27 @@ def test_the_first_and_last_days_of_ministers_in_2019(name, days):
     first, last = (datetime.strptime(f"{day}/2019", "%d/%m/%Y").date() for day in days)
     trips = [first - timedelta(1), first, last, last + timedelta(1)]
     data = pl.DataFrame({"name": name, "top": "Presidência da República", "role": "-1", "start": trips})
-    assert ministers_of_2019(data)["start"].to_list() == [first, last]
+    assert trips_of_ministers(data, 2019)["start"].to_list() == [first, last]
 
 
-def test_ministers_of_a_reelected_president_stay():
-    people = pl.DataFrame({"name": ["STAYED", "STAYED"], "t": [2026 * 12 + 9, 2027 * 12]})
-    assert without_farewells(people).equals(people)
+def test_a_minister_without_the_code_counts_only_by_dates():
+    name, top = "MAURO LUIZ IECKER VIEIRA", "Ministério das Relações Exteriores"
+    data = pl.DataFrame([
+        (name, top, "-1", date(2023, 1, 20)), (name, top, "CNE-0001", date(2023, 3, 8)), ("AIDE", top, "-1", date(2023, 2, 1)), ("BOSS", top, "CNE-0001", date(2023, 2, 1)),
+    ], schema=["name", "top", "role", "start"], orient="row")
+    assert sorted(trips_of_ministers(data, 2023)["name"]) == ["BOSS", name, name]
+    assert sorted(trips_of_ministers(data, 2024)["name"]) == ["BOSS", name]
 
 
-def test_a_ticket_home_does_not_make_a_minister_of_the_next_president():
-    january = 2023 * 12
-    people = pl.DataFrame({"name": ["LEFT", "LEFT", "STAYED", "STAYED", "STAYED", "NEW"], "t": [january - 3, january, january - 3, january, january + 1, january]})
-    assert without_farewells(people).rows() == [("LEFT", january - 3), ("STAYED", january - 3), ("STAYED", january), ("STAYED", january + 1), ("NEW", january)]
+def test_a_ticket_home_does_not_make_a_minister_of_the_next_term():
+    january = 2027 * 12
+    people = pl.DataFrame({
+        "name": ["LEFT", "LEFT", "STAYED", "STAYED", "STAYED", "NEW", "MID-TERM", "MID-TERM"],
+        "t": [january - 3, january, january - 3, january, january + 1, january, january - 15, january - 12],
+    })
+    assert without_farewells(people, january + 3).equals(people[[0, 2, 3, 4, 5, 6, 7]])
+    # Until then, who is only waiting for the next trip cannot be told from who left.
+    assert without_farewells(people, january + 2).equals(people)
 
 
 class Answer(io.BytesIO):
@@ -275,15 +284,15 @@ def test_the_new_year_has_until_february_to_appear(portal, monkeypatch, tmp_path
     good = zipped(tmp_path / "a.zip", "_Viagem.csv", ["x"], [["1"]]).read_bytes()
     portal |= {f"viagens/{year}": good for year in range(2014, 2027)}
     monkeypatch.setattr(executive, "TODAY", date(2027, 1, 4))
-    assert len(travel_files()) == 13
+    assert len(travel_files(2013, 2027)) == 13
     without = portal.pop("viagens/2020")
     (tmp_path / "raw" / "viagens" / "2020.zip").unlink()
     with pytest.raises(FileNotFoundError, match="2020"):
-        travel_files()
+        travel_files(2013, 2027)
     portal["viagens/2020"] = without
     monkeypatch.setattr(executive, "TODAY", date(2027, 2, 1))
     with pytest.raises(FileNotFoundError):
-        travel_files()
+        travel_files(2013, 2027)
 
 
 def line(day, unit="SECRETARIA DE ADMINISTRACAO/PR", amount="10,00", top="Presidência da República", holder="Sigiloso"):
@@ -312,9 +321,10 @@ def test_only_the_presidencys_cards_count(tmp_path):
 @pytest.fixture
 def card_portal(portal, monkeypatch, tmp_path):
     """Three months in the history, up to October 2026, and today is in January 2027."""
-    history = tmp_path / "history.csv"
+    history = tmp_path / "history"
+    history.mkdir()
     lines = [f"{2026 * 12 + m},office,40.0,40.0,4" for m in (7, 8, 9)] + [f"{2025 * 12 + 10},office,40.0,40.0,40"]
-    history.write_text("t,unit,v,secret,lines\n" + "\n".join(sorted(lines)) + "\n")
+    (history / "cards.csv").write_text("t,unit,v,secret,lines\n" + "\n".join(sorted(lines)) + "\n")
     monkeypatch.setattr(executive, "HISTORY", history)
     monkeypatch.setattr(executive, "THIS_MONTH", 2027 * 12)
     return portal
@@ -325,12 +335,17 @@ def test_a_card_month_that_never_comes_is_a_hole_and_not_the_end(card_portal, tm
     assert cards()["t"].unique().sort().to_list()[1:] == [2026 * 12 + m for m in (7, 8, 9, 11)]
 
 
-def test_two_bills_of_one_month_are_added_but_a_repeated_one_is_not(card_portal, tmp_path):
-    last = lambda: cards().filter(pl.col("t") == 2026 * 12 + 11, pl.col("unit") == "office")["v"].to_list()
-    card_portal["cpgf/202612"] = card_portal["cpgf/202701"] = bill(tmp_path, "10/12/2026")
-    assert last() == [10]
+def test_a_bill_in_the_wrong_month_gives_way_to_the_right_one(card_portal, tmp_path):
+    def seen():
+        return {t % 12 + 1: v for t, v in cards().filter(pl.col("t") > 2026 * 12 + 9, pl.col("unit") == "office").select("t", "v").rows()}
+
+    # December's bill came with December's purchases, as October's did in 2026.
+    card_portal["cpgf/202612"] = bill(tmp_path, "10/12/2026")
+    assert seen() == {12: 10}
     card_portal["cpgf/202701"] = bill(tmp_path, "11/12/2026", times=2)
-    assert last() == [30]
+    assert seen() == {12: 20}
+    card_portal["cpgf/202612"] = bill(tmp_path, "10/11/2026", times=8)
+    assert seen() == {11: 80, 12: 20}
 
 
 @pytest.mark.parametrize("broken, message", [
@@ -376,7 +391,9 @@ def test_past_spending_cannot_shrink():
 @pytest.mark.parametrize("path, value, lost", [
     (["travel", 3], 70, ["travel in 4/2025"]), (["travel"], [94] * 12 + [100] * 12, ["travel in 2025"]), (["travel"], [96] * 24, []),
     (["trips", 20], 0, ["trips in 2026", "trips in 9/2026"]), (["trips"], [10] * 23, ["trips in 2026", "trips in 12/2026"]),
-    (["cards", "office", 23], None, ["cards in 12/2026"]), (["cards", "secret"], [0] * 24, []),
+    (["cards", "office", 23], 0, ["cards in 12/2026"]), (["cards", "office"], [None] * 2 + [1] * 22, ["cards in 2025", "cards in 1/2025", "cards in 2/2025"]),
+    # A recent bill that went away for a while, and what is not an amount of its own.
+    (["cards", "office", 20], None, []), (["cards", "secret"], [0] * 24, []), (["cards", "officeSecret"], [0] * 24, []),
     (["forecast", 0, "received"], 60, ["travel in 2027"]),
     (["ministers"], [], ["ministers' trips in 2025", "ministers' trips in 2026"]), (["ministers", 1, "trips"], [], []),
 ])
@@ -472,7 +489,7 @@ def world(portal, tmp_path, monkeypatch):
         day = f"15/{t % 12 + 1:02}/{t // 12}"
         # January 2014 has 1,000 and each month has one more.
         rows[t // 12].append(trip(start=day, end=day, daily=f"{1000 + t - FIRST},00", tickets="0,00", returned="0,00"))
-    for year in (2022, 2025, 2026):
+    for year in range(2022, 2027):
         rows[year] += [trip(agency=name, top="Ministério da Defesa", start=f"01/03/{year}", end=f"02/03/{year}") for name in JOINED_LATER]
     # Of Defence, only a school stays in the totals.
     rows[2020].append(trip(agency="Escola Superior de Guerra", top="Ministério da Defesa", start="01/03/2020", end="01/03/2020"))
@@ -486,8 +503,9 @@ def world(portal, tmp_path, monkeypatch):
         for day in days:
             rows[int(day[-4:])].append(trip(name=name, top=top, start=day, end=day, **minister))
     portal |= {f"viagens/{year}": zipped(tmp_path / "v.zip", "_Viagem.csv", TRIP, lines).read_bytes() for year, lines in rows.items()}
-    history = tmp_path / "history.csv"
-    history.write_text("t,unit,v,secret,lines\n" + "".join(f"{2025 * 12 + m},office,{m}.0,{m - 1}.0,4\n" for m in (9, 10)))
+    history = tmp_path / "history"
+    history.mkdir()
+    (history / "cards.csv").write_text("t,unit,v,secret,lines\n" + "".join(f"{2025 * 12 + m},office,{m}.0,{m - 1}.0,4\n" for m in (9, 10)))
     monkeypatch.setattr(executive, "HISTORY", history)
     # The bill of a month has the purchases of the one before. May's was never published.
     portal |= {f"cpgf/2026{m:02}": bill(tmp_path, f"10/{(m - 2) % 12 + 1:02}/{2026 if m > 1 else 2025}") for m in range(1, 13) if m != 5}
@@ -495,12 +513,19 @@ def world(portal, tmp_path, monkeypatch):
 
 
 def test_the_whole_file(world, tmp_path):
+    executive.write_history()
+    old = len(world["asked"])
+    # Only once a year. The second time there is nothing to add.
+    before = {path.name: path.read_text() for path in executive.HISTORY.iterdir()}
+    executive.write_history()
+    assert {path.name: path.read_text() for path in executive.HISTORY.iterdir()} == before
+    assert set(before) == {"totals.csv", "ministers.csv", "left_out.csv", "cards.csv"}
     executive.main()
     data = json.loads((tmp_path / "site" / "executive.json").read_text())
     assert (data["updated"], data["first"], data["lastComplete"]) == ("2026-12-20", [2014, 1], [2026, 8])
     assert len(data["travel"]) == len(data["trips"]) == len(data["leftOut"]) == 152
     assert (data["travel"][0], data["travel"][-1], data["trips"][0]) == (1000, 1151, 1)
-    assert [i for i, v in enumerate(data["leftOut"]) if v] == [98, 134, 146]
+    assert [i for i, v in enumerate(data["leftOut"]) if v] == [98, 110, 122, 134, 146]
     assert [(f["y"], f["m"]) for f in data["forecast"]] == [(2026, m) for m in (9, 10, 11, 12)]
     assert [f["received"] for f in data["forecast"]] == [1182, 1153, 1154, 1155]
     names = [(m["n"], m["pt"], m["trips"]) for m in data["ministers"]]
@@ -518,11 +543,13 @@ def test_the_whole_file(world, tmp_path):
     assert cards["officeSecret"] == [8, 9, *[10] * 4, None, *[10] * 7]
     assert cards["secret"] == [8, 9, *[40] * 4, None, *[40] * 7]
     assert (cards["abin"][:3], cards["other"][:7]) == ([0, 0, 10], [0, 0, 0, 0, 0, 0, None])
-    # 13 years of travel and the bills after the history, none of them twice.
-    assert len(world["asked"]) == len({name for name, _ in world["asked"]}) == 25
+    # The weekly run asks for two years of travel and half a year of bills, and none is asked for twice.
+    assert [name for name, _ in world["asked"][old:]] == ["viagens/2025", "viagens/2026", *(f"cpgf/2026{m:02}" for m in range(7, 13))]
+    assert old == 17 and len({name for name, _ in world["asked"]}) == 25
 
 
 def test_months_settle_by_the_files_date_and_not_by_today(world, monkeypatch, tmp_path):
+    executive.write_history()
     monkeypatch.setattr(executive, "TODAY", date(2027, 1, 20))
     monkeypatch.setattr(executive, "THIS_MONTH", 2027 * 12)
     executive.main()
@@ -536,4 +563,14 @@ def test_months_settle_by_the_files_date_and_not_by_today(world, monkeypatch, tm
 def test_names_of_ministries_exist():
     assert set(executive.WITHOUT) <= set(executive.MINISTRIES)
     assert set(executive.LED) <= set(executive.KNOWN_AS)
-    assert set(executive.IN_2019) <= set(executive.KNOWN_AS)
+    assert {name for year in executive.IN_OFFICE.values() for name in year} <= set(executive.KNOWN_AS)
+
+
+def test_the_kept_years_are_whole():
+    totals, ministers, left_out = (executive.kept(name) for name in executive.TRAVEL)
+    last = totals["t"].max()
+    assert last % 12 == 11
+    assert set(totals["t"]) == set(range(FIRST, last + 1)) >= set(left_out["t"])
+    # Only ministers have their names in a public file. The page starts in 2019.
+    assert set(ministers.filter(pl.col("t") >= executive.MINISTERS_FROM)["name"]) <= set(executive.KNOWN_AS)
+    assert executive.kept("cards")["t"].min() == executive.CARDS_FIRST - 1

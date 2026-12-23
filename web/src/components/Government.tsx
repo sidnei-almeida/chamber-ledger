@@ -181,7 +181,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
       <svg
         width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
         aria-label={t("Gasto com viagens por mês. Use as setas para percorrer os meses.", "Travel spending by month. Use the arrow keys to move between months.")}
-        {...pointing((px) => setActive(clamp(Math.round(x.invert(px)))), () => setActive(null))} onClick={(e) => { if (holder && !byTouch(e)) choose(holder); }}
+        {...pointing((px) => setActive(clamp(Math.round(x.invert(px)))), () => setActive(null))} onClick={() => { if (holder && !byTouch()) choose(holder); }}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && holder) choose(holder); }}
       >
         <defs>
@@ -317,7 +317,7 @@ function Bills({ bills, first, rows, row, names, choose, choosable, when, share 
       <svg
         width={width} height={height} role="img" tabIndex={0} className={`absolute inset-0 block touch-pan-y ${active !== null && choosable.includes(holder(active).name) ? "cursor-pointer" : ""}`}
         aria-label={t("Gasto do cartão por mês. Use as setas para percorrer os meses.", "Card spending by month. Use the arrow keys to move between months.")}
-        {...pointing((px) => setActive(nearest(px)), () => setActive(null))} onClick={(e) => { if (active !== null && !byTouch(e)) choose(holder(active).name); }}
+        {...pointing((px) => setActive(nearest(px)), () => setActive(null))} onClick={() => { if (active !== null && !byTouch()) choose(holder(active).name); }}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && active !== null) choose(holder(active).name); }}
       >
         <defs>

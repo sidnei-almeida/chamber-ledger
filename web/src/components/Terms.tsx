@@ -34,7 +34,7 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
   const average = (list: number[]) => sum(list.slice(0, months)) / months;
   const change = 100 * (average(right) / average(left) - 1);
   const names = presidentOf;
-  const span = (first: number) => `${first}–${Math.min(first + 3, year)}`;
+  const span = (first: number) => (first === year ? `${first}` : `${first}–${Math.min(first + 3, year)}`);
   const label = (first: number) => `${names(first)} (${span(first)})`;
   const highest = Math.max(...firsts.flatMap(totals));
 
@@ -57,11 +57,11 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
           return (
             <button key={first} type="button" aria-pressed={Boolean(color)} onClick={() => choose(first)} className="group relative flex items-end justify-between gap-4 bg-surface px-4 pt-3.5 pb-3 text-left transition-colors hover:bg-raised xl:px-5">
               <span className="absolute inset-x-0 -top-px h-[2px] origin-left transition-transform duration-500" style={{ background: color ?? "transparent", transform: `scaleX(${color ? 1 : 0})` }} />
-              <span className="min-w-0">
+              <span className="shrink-0">
                 <span className={`block font-display text-[length:calc(24*var(--u))] leading-tight font-medium transition-colors ${color ? "text-ink" : "text-muted group-hover:text-ink"}`}>{names(first)}</span>
                 <span className="block text-[length:calc(12.5*var(--u))] text-muted">{span(first)}<br />{compact(sum(list) / list.length)}{t(" por mês", " a month")}</span>
               </span>
-              <span className="flex h-[calc(40*var(--u))] w-[42%] shrink-0 items-end max-sm:hidden" aria-hidden>
+              <span className="flex h-[calc(40*var(--u))] max-w-[42%] min-w-0 flex-1 items-end overflow-hidden max-sm:hidden" aria-hidden>
                 {Array.from({ length: 48 }, (_, i) => (
                   <span key={i} className="mr-px min-w-0 flex-1 transition-[background] duration-500 last:mr-0" style={{ height: `${(100 * (list[i] ?? 0)) / highest}%`, background: color ?? "var(--color-faint)", transitionDelay: `${i * 8}ms` }} />
                 ))}

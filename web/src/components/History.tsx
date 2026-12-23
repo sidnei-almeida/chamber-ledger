@@ -386,7 +386,7 @@ function Calendar({ points }: { points: Point[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-[300px] flex-1 grid-cols-[40px_repeat(12,minmax(0,1fr))] gap-[2px]" onPointerLeave={() => setActive(null)}>
+      <div className="grid min-h-[300px] flex-1 grid-cols-[40px_repeat(12,minmax(0,1fr))] gap-[2px]" onPointerLeave={(e) => { if (e.pointerType !== "touch") setActive(null); }}>
         <span />
         {Array.from({ length: 12 }, (_, i) => (
           <span key={i} className="pb-1 text-center text-[length:calc(12*var(--u))] text-muted max-sm:text-[length:calc(10*var(--u))]">{month(i + 1)}</span>
@@ -412,7 +412,7 @@ function Calendar({ points }: { points: Point[] }) {
       <div className="mt-2 flex min-h-6 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[length:calc(13*var(--u))] text-muted">
         <span>{active
           ? <><strong className="font-semibold text-ink">{money(active.value)}</strong> · {month(active.m, "long")} {active.y}</>
-          : t("Passe o mouse em um mês para ver o valor.", "Hover a month to see its value.")}</span>
+          : t("Aponte para um mês para ver o valor.", "Point at a month to see its value.")}</span>
         <span className="flex items-center gap-2">
           {t("até", "up to")} {compact(limits[0])}
           <span className="flex gap-[2px]">{RAMP.map((c) => <span key={c} className="h-2.5 w-5 rounded-[2px]" style={{ background: c }} />)}</span>
