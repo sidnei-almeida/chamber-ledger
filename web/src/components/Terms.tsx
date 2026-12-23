@@ -15,7 +15,7 @@ const PANDEMIC = { term: 2019, from: 14, to: 23 };
 
 /** Two presidential terms, month against month. Only months that both have are compared. */
 export function Terms({ data, url: [params, update] }: { data: Overview; url: ReturnType<typeof useUrlParams> }) {
-  const { t, compact, percent, money, month } = useSettings();
+  const { t, index, indexName, compact, percent, money, month } = useSettings();
   const [year, last] = data.lastComplete;
   const firsts = Object.keys(data.terms).map(Number);
   const lengthOf = (first: number) => Math.min(48, (year - first) * 12 + last);
@@ -42,10 +42,12 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
     key: c.key, name: t(c.pt, c.en), a: average(data.terms[a][c.key] ?? [0]), b: average(data.terms[b][c.key] ?? [0]),
   })).filter((c) => c.key !== "other").sort((x, y) => Math.abs(y.b - y.a) - Math.abs(x.b - x.a));
 
+  // The result depends on the index, so a choice other than the official one is named.
+  const by = index === "ipca" ? "" : t(`, pelo ${indexName}`, `, by ${indexName}`);
   const title = Math.abs(change) < 1
-    ? t(`${names(a)} e ${names(b)}: gasto quase igual`, `${names(a)} and ${names(b)}: almost the same spending`)
-    : t(`A Câmara gastou ${percent(Math.round(Math.abs(change)))} ${change > 0 ? "a mais" : "a menos"} no período ${names(b)} do que no ${names(a)}`,
-      `The Chamber spent ${percent(Math.round(Math.abs(change)))} ${change > 0 ? "more" : "less"} in the ${names(b)} years than in the ${names(a)} years`);
+    ? t(`${names(a)} e ${names(b)}: gasto quase igual${by}`, `${names(a)} and ${names(b)}: almost the same spending${by}`)
+    : t(`A Câmara gastou ${percent(Math.round(Math.abs(change)))} ${change > 0 ? "a mais" : "a menos"} no período ${names(b)} do que no ${names(a)}${by}`,
+      `The Chamber spent ${percent(Math.round(Math.abs(change)))} ${change > 0 ? "more" : "less"} in the ${names(b)} years than in the ${names(a)} years${by}`);
 
   return (
     <div className="flex flex-1 flex-col gap-3 lg:min-h-[600px]">
@@ -72,8 +74,8 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
         <Panel
           title={title}
           note={t(
-            `Média mensal ${months < 48 ? `dos primeiros ${months} meses de cada mandato` : "dos quatro anos de cada mandato"}, em dinheiro de hoje. Quem gasta são os 513 deputados, de todos os partidos, e não o presidente.`,
-            `Monthly average over ${months < 48 ? `the first ${months} months of each term` : "the four years of each term"}, in today's money. The money is spent by the 513 deputies, from every party, not by the president.`,
+            `Média mensal ${months < 48 ? `dos primeiros ${months} meses de cada mandato` : "dos quatro anos de cada mandato"}, em dinheiro de hoje, pelo ${indexName}. Quem gasta são os 513 deputados, de todos os partidos, e não o presidente.`,
+            `Monthly average over ${months < 48 ? `the first ${months} months of each term` : "the four years of each term"}, in today's money, by ${indexName}. The money is spent by the 513 deputies, from every party, not by the president.`,
           )}
           table={{
             head: [t("Mês do mandato", "Month of the term"), label(a), label(b)],

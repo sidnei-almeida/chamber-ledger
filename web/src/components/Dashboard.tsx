@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { median, newestOf, presidentOf, STATES, termOf, yearsOf, type Deputy, type Overview, type YearDetail } from "@/lib/data";
-import { SettingsProvider, useSettings, useUrlParams, type Lang } from "@/lib/settings";
+import { adjustDeputies, adjustOverview, INDEX_NAMES, INDEX_TEXTS, INDEXES, worthToday, type Index } from "@/lib/prices";
+import { SettingsProvider, useIndex, useSettings, useUrlParams, type Lang } from "@/lib/settings";
 import { Ask } from "./Ask";
 import { CeilingUse, PublicityBan } from "./Ceiling";
 import { DeputySwarm, Photo, rank, StateMap, type Ranked } from "./Deputies";
@@ -14,7 +15,7 @@ import { Profile } from "./Profile";
 import { Story } from "./Story";
 import { Terms } from "./Terms";
 import { Count } from "./motion";
-import { Finder, Hints, Prices, Select, YearPicker } from "./controls";
+import { Finder, Hints, IndexPicker, Prices, Select, YearPicker } from "./controls";
 import { Panel, Rows, useScale } from "./ui";
 
 type Params = ReturnType<typeof useUrlParams>;
@@ -22,10 +23,11 @@ type Params = ReturnType<typeof useUrlParams>;
 export function Dashboard({ data }: { data: Overview }) {
   const url = useUrlParams();
   const lang: Lang = url[0].get("lang") === "en" ? "en" : "pt";
+  const [index, chooseIndex] = useIndex(url);
   useEffect(() => { document.documentElement.lang = lang === "pt" ? "pt-BR" : "en"; }, [lang]);
   return (
-    <SettingsProvider lang={lang} real={url[0].get("prices") === "real"}>
-      <Page data={data} url={url} />
+    <SettingsProvider lang={lang} real={url[0].get("prices") === "real"} index={index}>
+      <Page original={data} url={url} chooseIndex={chooseIndex} />
     </SettingsProvider>
   );
 }
@@ -61,14 +63,15 @@ function useYear(data: Overview, requested: string) {
   return { year, detail: loaded[year], failed: failed === requested };
 }
 
-function Page({ data, url: [params, update] }: { data: Overview; url: Params }) {
-  const { t, lang, real, date, compact } = useSettings();
+function Page({ original, url: [params, update], chooseIndex }: { original: Overview; url: Params; chooseIndex: ReturnType<typeof useIndex>[1] }) {
+  const { t, lang, real, index, date, compact, money } = useSettings();
+  const data = useMemo(() => adjustOverview(original, index), [original, index]);
   const scale = useScale();
   const years = yearsOf(data), newest = String(newestOf(data));
   const asked = params.get("year") ?? "", requested = years.includes(Number(asked)) ? asked : newest;
-  const { year, detail, failed } = useYear(data, requested);
+  const { year, detail, failed } = useYear(original, requested);
   const uf = STATES[params.get("state") ?? ""] ? params.get("state")! : "";
-  const { deputies } = detail;
+  const deputies = useMemo(() => adjustDeputies(detail.deputies, index), [detail, index]);
   const list = useMemo(() => rank(deputies, real), [deputies, real]);
   const parties = [...new Set(list.map((d) => d.p).filter((p): p is string => Boolean(p)))].sort();
   const party = parties.includes(params.get("party") ?? "") ? params.get("party")! : "";
@@ -81,7 +84,7 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
   };
   const view: View = (params.get("view") ?? "") in views ? (params.get("view") as View) : "overview";
 
-  const byYear = view === "overview" || view === "deputies", byPrice = byYear || view === "cycle";
+  const byYear = view === "overview" || view === "deputies", byPrice = byYear || view === "cycle", byIndex = byPrice || view === "terms";
   const amounts = (y: number, adjusted: boolean) => {
     const [latest, last] = data.lastComplete;
     return data.monthly.filter((p) => p.y === y && (y < latest || p.m <= last)).map((p) => (adjusted ? p.r : p.v));
@@ -103,12 +106,20 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
           {failed && <p role="alert" className="-mt-3 text-[length:calc(12*var(--u))] text-ink">{t(`Não foi possível abrir ${requested}. A tela ainda mostra ${year}.`, `${requested} could not be opened. The page still shows ${year}.`)}</p>}
         </div>
       )}
-      {byPrice && (
-        <Prices
-          real={real} onChange={(on) => update({ prices: on ? "real" : null })}
-          nominal={compact(average(sample, false))} adjusted={compact(average(sample, true))}
-          caption={t(`Gasto médio por mês em ${sample}, sem e com a inflação`, `Average month in ${sample}, before and after inflation`)}
-        />
+      {byIndex && (
+        <div className="min-w-0 flex-1">
+          {byPrice && (
+            <Prices
+              real={real} onChange={(on) => update({ prices: on ? "real" : null })}
+              nominal={compact(average(sample, false))} adjusted={compact(average(sample, true))}
+              caption={t(`Gasto médio por mês em ${sample}, sem e com a correção`, `Average month in ${sample}, before and after the adjustment`)}
+            />
+          )}
+          <IndexPicker<Index>
+            value={index} onChange={(key) => chooseIndex(key, byPrice ? { prices: "real" } : {})}
+            options={INDEXES.map((key) => ({ value: key, name: INDEX_NAMES[key], text: t(...INDEX_TEXTS[key]), amount: worthToday(original, key, 100), figure: money(worthToday(original, key, 100)) }))}
+          />
+        </div>
       )}
     </>
   );
@@ -145,7 +156,7 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
               </button>
             ))}
           </nav>
-          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden">{filters}</div>
+          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden [@media(max-height:800px)]:gap-4 [@media(max-height:800px)]:pt-3 [@media(max-height:800px)]:pb-4">{filters}</div>
         </div>
         <div className="shrink-0 px-5 pb-5 max-lg:hidden">
           <div className="border-t border-line pt-4 text-[length:calc(12*var(--u))] leading-relaxed text-muted">
@@ -174,7 +185,7 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
               />
             </>
           )}
-          {byPrice && <div className="flex w-full items-end gap-6 lg:hidden">{filters}</div>}
+          {byIndex && <div className="flex w-full items-end gap-6 lg:hidden">{filters}</div>}
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 lg:px-5 lg:pb-5">

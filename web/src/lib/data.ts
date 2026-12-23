@@ -15,10 +15,10 @@ export type Pandemic = {
   ordinary: [number, number];
 };
 export type Category = { key: string; pt: string; en: string; years: Record<string, [number, number]> };
-/** `v`/`r`: year total, nominal/real. `a`/`ar`: average month. `m`: months counted in the average. */
+/** `v`/`r`: year total, nominal/real. `a`/`ar`: average month. `others`: `ar` by the other indexes. `m`: months counted in the average. */
 export type Deputy = {
   id: number; rid: number; n: string; p: string | null; uf: string | null;
-  v: number; r: number; a: number; ar: number; m: number;
+  v: number; r: number; a: number; ar: number; others: number[]; m: number;
 };
 export type StateMedians = Record<string, (number | null)[]>;
 export type YearDetail = { deputies: Deputy[]; stateMedians: StateMedians };
@@ -38,6 +38,10 @@ export type Overview = {
   categories: Category[];
   /** By first year of the term and category: spending in each month, at today's prices. */
   terms: Record<string, Record<string, number[]>>;
+  /** Multipliers that bring each month since January 2009 to today's money, by index. */
+  prices: { key: string; factors: number[] }[];
+  /** By category: spending in each month since January 2009, at the prices of the time. */
+  spending: Record<string, number[]>;
   /** The latest two years. The others are in `years/<year>.json`. */
   deputies: Record<string, Deputy[]>;
   stateMedians: Record<string, StateMedians>;

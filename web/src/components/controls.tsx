@@ -235,8 +235,65 @@ export function Prices({ real, caption, nominal, adjusted, onChange }: { real: b
           </button>
         ))}
       </div>
-      <p className="mt-2 text-[length:calc(11.5*var(--u))] leading-snug text-muted">{caption}</p>
+      {/* Short screens need its room for the choice of index. */}
+      <p className="mt-2 text-[length:calc(11.5*var(--u))] leading-snug text-muted lg:[@media(max-height:800px)]:hidden">{caption}</p>
     </div>
+  );
+}
+
+type IndexOption<T> = { value: T; name: string; text: string; amount: number; figure: string };
+
+/** The measure behind "today's money". Each choice shows what it measures and how far it takes the same R$ 100. */
+export function IndexPicker<T extends string>({ value, options, onChange }: { value: T; options: IndexOption<T>[]; onChange: (value: T) => void }) {
+  const { t } = useSettings();
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const largest = Math.max(...options.map((o) => o.amount));
+  const toggled = (e: React.ToggleEvent) => {
+    setOpen(e.newState === "open");
+    if (e.newState !== "open") return;
+    // Beside the button where there is room, and always inside the window.
+    const from = button.current!.getBoundingClientRect(), box = panel.current!, gap = 12;
+    const beside = from.right + 2 * gap + box.offsetWidth < innerWidth;
+    box.style.left = `${beside ? from.right + 2 * gap : Math.max(gap, Math.min(from.left, innerWidth - box.offsetWidth - gap))}px`;
+    box.style.top = `${Math.max(gap, Math.min(beside ? from.bottom - box.offsetHeight : from.bottom + 8, innerHeight - box.offsetHeight - gap))}px`;
+  };
+  return (
+    <>
+      <button
+        ref={button} type="button" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open}
+        className="mt-3 flex w-full items-center justify-between gap-2 rounded-md border border-line px-3 py-[calc(7*var(--u))] text-left text-[length:calc(12.5*var(--u))] text-muted transition-colors hover:border-muted aria-expanded:border-light/60"
+      >
+        <span>{t("Corrigido pelo", "Adjusted by")} <span className="font-semibold whitespace-nowrap text-ink">{options.find((o) => o.value === value)!.name}</span></span>
+        <svg width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="shrink-0" aria-hidden><path d="m1 1 4 4-4 4" /></svg>
+      </button>
+      <div
+        ref={panel} id={id} popover="auto" role="dialog" aria-label={t("Medida da correção", "Measure of the adjustment")} onToggle={toggled}
+        className="hint fixed inset-auto m-0 max-h-[calc(100dvh-24px)] w-[min(calc(460*var(--u)),calc(100vw-24px))] overflow-y-auto rounded-md border border-line bg-[#0f1214] p-1.5 text-ink shadow-[0_24px_60px_-12px_rgb(0_0_0/0.9)]"
+      >
+        <div className="px-3 pt-2.5 pb-3">
+          <p className="font-display text-[length:calc(25*var(--u))] leading-tight font-medium">{t("Cada índice mede uma coisa", "Each index measures something different")}</p>
+          <p className="mt-1 text-[length:calc(12.5*var(--u))] leading-snug text-muted">{t("À direita, quanto valem hoje R$ 100 de janeiro de 2010.", "On the right, what R$100 from January 2010 is worth today.")}</p>
+        </div>
+        {options.map((o) => (
+          <button
+            key={o.value} type="button" aria-pressed={o.value === value} onClick={() => { onChange(o.value); panel.current?.hidePopover(); }}
+            className="group grid w-full grid-cols-[minmax(0,1fr)_calc(112*var(--u))] items-center gap-x-5 rounded-md px-3 py-[calc(8*var(--u))] text-left transition-colors hover:bg-ink/7 aria-pressed:bg-ink/5"
+          >
+            <span>
+              <span className="block text-[length:calc(13.5*var(--u))] font-semibold">{o.name}</span>
+              <span className="mt-0.5 block text-[length:calc(12*var(--u))] leading-snug text-muted">{o.text}</span>
+            </span>
+            <span>
+              <span className="block font-display text-[length:calc(23*var(--u))] leading-none font-medium text-muted transition-colors group-hover:text-ink group-aria-pressed:text-ink">{o.figure}</span>
+              <span className="mt-1.5 block h-[3px] bg-line" aria-hidden><span className="block h-full bg-faint group-aria-pressed:bg-light" style={{ width: `${(100 * o.amount) / largest}%` }} /></span>
+            </span>
+          </button>
+        ))}
+        <p className="px-3 pt-2.5 pb-2 text-[length:calc(11.5*var(--u))] leading-snug text-muted">{t("Séries públicas do Banco Central. A escolha fica guardada neste navegador.", "Public series from the Central Bank. Your choice is kept in this browser.")}</p>
+      </div>
+    </>
   );
 }
 

@@ -76,6 +76,21 @@ One gradient boosting model per horizon predicts each deputy's month. The Chambe
 
 </details>
 
+## Today's money
+
+There is no single inflation, so the reader chooses the measure. All six are public series from the Central Bank ([`pipeline/prices.py`](pipeline/prices.py)). IPCA is the default.
+
+| Measure | By | What it follows |
+|:--|:--|:--|
+| IPCA | IBGE | Cost of living, families earning 1 to 40 minimum wages. The official index |
+| INPC | IBGE | Cost of living, families earning 1 to 5 minimum wages |
+| IPC-Fipe | Fipe | Cost of living in the city of São Paulo |
+| IPC-Br | FGV | Cost of living in large state capitals |
+| IGP-M | FGV | Mostly wholesale prices |
+| M2 | Central Bank | Not prices, but the amount of money that exists. It also rises when the economy grows |
+
+The spending ceiling always follows IPCA, because the Chamber's own rule does.
+
 ## Notebooks
 
 All of them are saved with their results, so they can be read here on GitHub.

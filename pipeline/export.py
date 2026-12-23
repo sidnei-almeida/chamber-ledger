@@ -11,9 +11,10 @@ from collections import defaultdict
 import polars as pl
 
 from pipeline.ceiling import summary as ceiling_summary
-from pipeline.clean import CLEAN, RAW, ROOT, TODAY, refresh
+from pipeline.clean import CLEAN, ROOT, TODAY
 from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, chamber_totals, forecast_total, scores
 from pipeline.pandemic import summary as pandemic_summary
+from pipeline.prices import DEFAULT, FIRST, SERIES, price_factors
 
 OUT = ROOT / "data" / "site"
 # 2009 is left out: deputies only started to use the allowance as we know it during that year.
@@ -21,7 +22,8 @@ OUT = ROOT / "data" / "site"
 DETAIL_YEARS = range(2010, (LAST_COMPLETE - 2) // 12 + 1)
 # First year of each presidential term with complete data.
 TERMS = range(2011, LAST_COMPLETE // 12 + 1, 4)
-IPCA_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=01/01/2009"
+# Amounts come adjusted by the default index. For the others, the dashboard recalculates them.
+OTHER_INDEXES = [key for key in SERIES if key != DEFAULT]
 
 CATEGORIES = {
     "DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR": ("publicity", "Divulgação do mandato", "Publicity"),
@@ -40,22 +42,6 @@ CATEGORIES = {
 }
 AIR = ("air", "Passagens aéreas", "Air tickets")
 OTHER = ("other", "Outras", "Other")
-
-
-def price_factors() -> pl.DataFrame:
-    """Multipliers that bring each month to the prices of the latest published month."""
-    path = refresh(RAW / "ipca.json", IPCA_URL)
-    index, rows = 1.0, []
-    for item in json.loads(path.read_text()):
-        _, month, year = item["data"].split("/")
-        index *= 1 + float(item["valor"]) / 100
-        rows.append((int(year) * 12 + int(month) - 1, index))
-    latest = rows[-1]
-    # Months without a published index yet are already at current prices.
-    rows += [(t, latest[1]) for t in range(latest[0] + 1, latest[0] + 13)]
-    return pl.DataFrame(rows, schema={"t": pl.Int32, "i": pl.Float64}, orient="row").select(
-        "t", factor=latest[1] / pl.col("i")
-    )
 
 
 def proper(name: str) -> str:
@@ -84,7 +70,7 @@ def load() -> pl.DataFrame:
             party=pl.col("party").str.strip_chars("*"),
         )
         .join(price_factors(), on="t", how="left")
-        .with_columns(real=pl.col("amount") * pl.col("factor"))
+        .with_columns(real=pl.col("amount") * pl.col(DEFAULT))
     )
 
 
@@ -111,9 +97,13 @@ def deputies(data: pl.DataFrame) -> dict[str, list[dict]]:
     people = data.filter(pl.col("is_person"))
     months = (
         people.filter(pl.col("t") <= LAST_COMPLETE)
-        .group_by("deputy_id", "year", "t").agg(pl.sum("amount", "real")).filter(pl.col("amount") > 0)
+        .group_by("deputy_id", "year", "t").agg(pl.sum("amount", "real"), pl.first(OTHER_INDEXES))
+        .filter(pl.col("amount") > 0)
         .group_by("deputy_id", "year")
-        .agg(a=pl.mean("amount").round(0), ar=pl.mean("real").round(0), m=pl.len())
+        .agg(
+            a=pl.mean("amount").round(0), ar=pl.mean("real").round(0), m=pl.len(),
+            others=pl.concat_list([(pl.col("amount") * pl.col(key)).mean().round(0).cast(pl.Int64) for key in OTHER_INDEXES]),
+        )
     )
     table = (
         people.sort("t").group_by("deputy_id", "year")
@@ -136,6 +126,20 @@ def terms(data: pl.DataFrame) -> dict[str, dict[str, list[int]]]:
     for row in rows.group_by("cat", "t").agg(pl.sum("real")).sort("cat", "t").to_dicts():
         position = row["t"] - TERMS[0] * 12
         result[str(TERMS[position // 48])][row["cat"]][position % 48] = round(row["real"])
+    return result
+
+
+def prices() -> list[dict]:
+    """The multipliers of each index, by month since January 2009."""
+    table = price_factors().filter(pl.col("t") <= TODAY.year * 12 + TODAY.month - 1)
+    return [{"key": key, "factors": [round(value, 5) for value in table[key]]} for key in SERIES]
+
+
+def spending(data: pl.DataFrame) -> dict[str, list[int]]:
+    """Spending per category in each month since January 2009, at the prices of the time."""
+    result: dict = defaultdict(lambda: [0] * (TODAY.year * 12 + TODAY.month - FIRST))
+    for row in data.group_by("cat", "t").agg(pl.sum("amount")).to_dicts():
+        result[row["cat"]][row["t"] - FIRST] = round(row["amount"])
     return result
 
 
@@ -240,6 +244,8 @@ def main() -> None:
         "ceiling": ceiling_summary(LAST_COMPLETE // 12 - 1),
         "categories": categories(recent),
         "terms": terms(data),
+        "prices": prices(),
+        "spending": spending(data),
         # The other years are loaded when the reader picks one.
         "deputies": {year: people[year] for year in list(people)[-2:]},
         "stateMedians": {year: medians[year] for year in list(people)[-2:]},

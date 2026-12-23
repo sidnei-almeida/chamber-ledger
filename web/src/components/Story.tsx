@@ -27,7 +27,7 @@ const GUTTER = { wide: 82, narrow: 66 };
 const COLOR = { night: "#0c0e10", ink: "#f3efe6", muted: "#9da1a1", line: "#24292d", dim: "#3a3022", high: "#ffd68a", accent: "#cf8a26", low: "#4a3210", second: "#a7b4b9" };
 
 export function Story({ data }: { data: Overview }) {
-  const { t, lang, compact, money, number, percent, month } = useSettings();
+  const { t, lang, index, indexName, compact, money, number, percent, month } = useSettings();
   const scale = useScale();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [scene, setScene] = useState(0);
@@ -82,8 +82,10 @@ export function Story({ data }: { data: Overview }) {
       },
       {
         ...full, top: topReal, real: 1, lit: compared,
-        title: real < 0 ? t("Mas a inflação cresceu mais.", "But inflation grew more.") : t("Parte disso é inflação.", "Part of that is inflation."),
-        text: t(`Em dinheiro de hoje, ${before} custou ${long.format(average(before, "r"))} por mês, e ${after}, ${long.format(average(after, "r"))}. A variação real é de ${percent(Math.round(real), true)}.`, `In today's money, ${before} cost ${long.format(average(before, "r"))} a month and ${after} cost ${long.format(average(after, "r"))}. The real change is ${percent(Math.round(real), true)}.`),
+        title: index === "m2"
+          ? (real < 0 ? t("Mas o dinheiro no país cresceu mais.", "But the country's money grew more.") : t("Parte disso é dinheiro novo.", "Part of that is new money."))
+          : (real < 0 ? t("Mas a inflação cresceu mais.", "But inflation grew more.") : t("Parte disso é inflação.", "Part of that is inflation.")),
+        text: t(`Em dinheiro de hoje, pelo ${indexName}, ${before} custou ${long.format(average(before, "r"))} por mês, e ${after}, ${long.format(average(after, "r"))}. A variação corrigida é de ${percent(Math.round(real), true)}.`, `In today's money, by ${indexName}, ${before} cost ${long.format(average(before, "r"))} a month and ${after} cost ${long.format(average(after, "r"))}. The adjusted change is ${percent(Math.round(real), true)}.`),
       },
       {
         from: at(2019, 7) - 0.5, to: at(2021, 6) + 0.5, top, real: 0, lit: (b) => b.expected !== undefined,
@@ -108,7 +110,7 @@ export function Story({ data }: { data: Overview }) {
         keys: <><Key color={COLOR.accent} shape="box">{t("Notas já recebidas", "Invoices received")}</Key><Key color={COLOR.second}>{t("Previsão, com a faixa de 80%", "Forecast, with its 80% range")}</Key></>,
       },
     ];
-  }, [bars, data, year, lang, t, compact, number, percent, month]);
+  }, [bars, data, year, lang, index, indexName, t, compact, number, percent, month]);
 
   const action = playing ? t("Pausar", "Pause") : scene === scenes.length - 1 ? t("Rever", "Replay") : t("Assistir", "Play");
   const go = (next: number) => setScene(Math.min(scenes.length - 1, Math.max(0, next)));
