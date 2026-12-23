@@ -64,11 +64,14 @@ export type Executive = {
   trips: number[];
   forecast: Forecast[];
   accuracy: { horizon: number; naive: number; model: number }[];
-  ministries: { pt: string; en: string; values: number[] }[];
+  /** What `travel` leaves out: long trips, the armed forces and the foreign service. */
+  leftOut: number[];
+  /** `without`, in Portuguese and English, is the part of the ministry that is in `leftOut`. */
+  ministries: { pt: string; en: string; without?: [string, string]; values: number[] }[];
   /** Each trip entry: month counted from `first`, amount and number of trips. */
   ministers: { n: string; pt: string; en: string; trips: [number, number, number][] }[];
   /** A month that was not published is null. */
-  cards: { first: [number, number] } & Record<"secret" | "office" | "abin" | "security" | "vice" | "other", (number | null)[]>;
+  cards: { first: [number, number] } & Record<"secret" | "officeSecret" | "office" | "abin" | "security" | "vice" | "other", (number | null)[]>;
 };
 export const monthOf = ([year, month]: [number, number]) => year * 12 + month - 1;
 /** Who held the presidency from each month on. Temer took over on 12 May 2016. */

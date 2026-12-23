@@ -155,6 +155,9 @@ export function Close({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** On a touch screen the first tap is for reading, so a click there does not act. */
+export const byTouch = (e: React.MouseEvent) => (e.nativeEvent as PointerEvent).pointerType === "touch";
+
 /**
  * For charts that show what is under the pointer. `at` gets the distance from the left edge. A tap
  * points too, and what it shows stays until the reader touches something else.
@@ -166,9 +169,9 @@ export function pointing(at: (px: number) => void, away: () => void) {
     onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => {
       point(e);
       const chart = e.currentTarget;
-      if (e.pointerType !== "mouse") document.addEventListener("pointerdown", (next) => { if (!chart.contains(next.target as Node)) away(); }, { once: true, capture: true });
+      if (e.pointerType === "touch") document.addEventListener("pointerdown", (next) => { if (!chart.contains(next.target as Node)) away(); }, { once: true, capture: true });
     },
-    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === "mouse") away(); },
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== "touch") away(); },
     onPointerCancel: away,
     onBlur: away,
   };

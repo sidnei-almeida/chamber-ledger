@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "eval": "node evals/run.mjs",
-    "test": "tsx --env-file=.env.local --test evals/query.test.ts"
+    "test": "tsx --env-file=.env.local --test evals/query.test.ts",
+    "test:unit": "tsx --test src/lib/data.test.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.101",

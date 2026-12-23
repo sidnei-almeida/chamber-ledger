@@ -5,6 +5,7 @@ Usage: uv run --env-file .env python -m pipeline.load            the Chamber, ev
        With --force, that one accepts past years that lost money, when the correction is real.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ FIRST_DETAIL_YEAR = 2023
 SCHEMA = Path(__file__).with_name("schema.sql")
 # A bigger drop than this means that the source is broken, not corrected.
 MAX_REMOVED = 0.05
+# A single month of the federal government moves more than a year of it.
+MAX_REMOVED_MONTH = 0.25
 
 TABLES = {
     "deputies": ["id"],
@@ -104,23 +107,34 @@ def shrunk(old: dict, new: dict) -> list[str]:
     def month(pair: list[int]) -> int:
         return pair[0] * 12 + pair[1] - 1
 
-    pairs = {name: (month(old["first"]), old[name], new[name]) for name in ("travel", "trips")}
+    def cards(data: dict) -> list[int]:
+        units = [values for key, values in data["cards"].items() if key not in ("first", "secret", "officeSecret")]
+        return [sum(v or 0 for v in values) for values in zip(*units, strict=True)]
+
+    def ministers(data: dict) -> list[int]:
+        trips = [0] * len(data["travel"])
+        for person in data["ministers"]:
+            for i, _, count in person["trips"]:
+                trips[i] += count
+        return trips
+
+    first, first_card = month(old["first"]), month(old["cards"]["first"])
     # Months that were still filling up count by what had arrived.
-    arrived = {month([f["y"], f["m"]]): f["received"] for f in new["forecast"]}
-    after = new["travel"] + list(arrived.values())
-    pairs["recent travel"] = (month(old["first"]), old["travel"] + [f["received"] for f in old["forecast"]], after)
-    units = [key for key in old["cards"] if key not in ("first", "secret")]
-    pairs["cards"] = (month(old["cards"]["first"]), *(
-        [sum(v or 0 for v in values) for values in zip(*(cards.get(key, []) for key in units), strict=True)]
-        for cards in (old["cards"], new["cards"])
-    ))
+    arrived = [data["travel"] + [f["received"] for f in data["forecast"]] for data in (old, new)]
     lost = []
-    for name, (first, before, now) in pairs.items():
+    for name, start, before, now in (
+        ("travel", first, *arrived), ("trips", first, old["trips"], new["trips"]),
+        ("ministers' trips", first, ministers(old), ministers(new)), ("cards", first_card, cards(old), cards(new)),
+    ):
         # Only the months that the old one had. A shorter new one counts as less.
-        now_by_year = by_year(first, now[:len(before)])
+        now = now[:len(before)] + [0] * (len(before) - len(now))
+        now_by_year = by_year(start, now)
+        lost += [f"{name} in {year}" for year, total in by_year(start, before).items() if now_by_year[year] < total * (1 - MAX_REMOVED)]
+        # Not month by month for ministers, who have few trips, nor for months still filling up.
+        settled = {"ministers' trips": 0, "travel": len(old["travel"])}.get(name, len(before))
         lost += [
-            f"{name} in {year}" for year, total in by_year(first, before).items()
-            if now_by_year.get(year, 0) < total * (1 - MAX_REMOVED)
+            f"{name} in {m % 12 + 1}/{m // 12}" for m, (a, b) in enumerate(zip(before[:settled], now, strict=False), start)
+            if b < a * (1 - MAX_REMOVED_MONTH)
         ]
     return lost
 
@@ -160,8 +174,16 @@ def main() -> None:
     print(f"written: {changed}\nremoved: {removed}")
 
 
+def command(words: list[str]) -> None:
+    """Anything unknown stops here: a mistyped word must not start the Chamber's load."""
+    parser = argparse.ArgumentParser(description="Loads the Chamber's data, or the federal government's.")
+    parser.add_argument("what", nargs="?", choices=["executive"])
+    parser.add_argument("--force", action="store_true", help="accept a federal file with less past spending, when the correction is real")
+    options = parser.parse_args(words)
+    if options.force and not options.what:
+        parser.error("--force is only for executive")
+    load_executive(options.force) if options.what else main()
+
+
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["executive"]:
-        load_executive(force="--force" in sys.argv)
-    else:
-        main()
+    command(sys.argv[1:])

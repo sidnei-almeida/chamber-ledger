@@ -118,5 +118,20 @@ IN_2019 = {
     "FLORIANO PEIXOTO VIEIRA NETO": (date(2019, 2, 18), date(2019, 6, 21)),
     "JORGE ANTONIO DE OLIVEIRA FRANCISCO": (date(2019, 6, 21), END),
 }
-# The portal files this ministry's trips under Finance.
-LED = {"JOSE CARLOS OLIVEIRA": ("Trabalho e Previdência", "Labour and Social Security")}
+# Ministries carry today's names in the portal, in old years too. These ministers led one with another name.
+ECONOMY, INFRASTRUCTURE = ("Economia", "Economy"), ("Infraestrutura", "Infrastructure")
+CITIZENSHIP, REGIONAL = ("Cidadania", "Citizenship"), ("Desenvolvimento Regional", "Regional Development")
+RIGHTS = ("Mulher, Família e Direitos Humanos", "Women, Family and Human Rights")
+LED = {
+    "PAULO ROBERTO NUNES GUEDES": ECONOMY,
+    "TARCISIO GOMES DE FREITAS": INFRASTRUCTURE, "MARCELO SAMPAIO CUNHA FILHO": INFRASTRUCTURE,
+    "OSMAR GASPARINI TERRA": CITIZENSHIP, "ONYX DORNELLES LORENZONI": CITIZENSHIP, "JOAO INACIO RIBEIRO ROMA NETO": CITIZENSHIP,
+    "GUSTAVO HENRIQUE RIGODANZO CANUTO": REGIONAL, "ROGERIO SIMONETTI MARINHO": REGIONAL, "DANIEL DE OLIVEIRA DUARTE FERREIRA": REGIONAL,
+    "DAMARES REGINA ALVES": RIGHTS, "CRISTIANE RODRIGUES BRITTO": RIGHTS,
+    "JOSE CARLOS OLIVEIRA": ("Trabalho e Previdência", "Labour and Social Security"),
+}
+# What `executive.JOINED_LATER` takes from two ministries.
+WITHOUT = {
+    "Ministério da Defesa": ("sem as Forças Armadas", "without the armed forces"),
+    "Ministério das Relações Exteriores": ("sem o Itamaraty", "without the foreign service"),
+}

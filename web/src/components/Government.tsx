@@ -8,7 +8,7 @@ import { toToday } from "@/lib/prices";
 import { useSettings, type useUrlParams } from "@/lib/settings";
 import { Segmented } from "./controls";
 import { Count, useEntrance } from "./motion";
-import { Fade, Key, Panel, pointing, Rows, Tooltip, useScale, useSize } from "./ui";
+import { byTouch, Fade, Key, Panel, pointing, Rows, Tooltip, useScale, useSize } from "./ui";
 
 const CHOSEN = "var(--color-light)", OTHER = "var(--color-second)";
 const PANDEMIC = [monthOf([2020, 3]), monthOf([2021, 12])];
@@ -17,6 +17,8 @@ const MINISTERS_FROM = monthOf([2019, 1]);
 const inPandemic = (month: number) => month >= PANDEMIC[0] && month <= PANDEMIC[1];
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
 const mean = (values: number[]) => (values.length ? sum(values) / values.length : 0);
+/** "Lula 3" never breaks into two lines. */
+const whole = (name: string) => name.replace(" ", "\u00a0");
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const years = (term: Term) => { const from = Math.floor(term.from / 12), to = Math.floor(term.to / 12); return from === to ? String(from) : `${from}–${to}`; };
 
@@ -60,7 +62,7 @@ export function Government({ data, executive, url }: { data: Overview; executive
 }
 
 function Presidencies({ data, executive, url: [params, update] }: { data: Overview; executive: Executive; url: ReturnType<typeof useUrlParams> }) {
-  const { t, index, indexName, compact, money, month, number, percent } = useSettings();
+  const { t, index, compact, money, month, number, percent } = useSettings();
   const today = useMemo(() => toToday(data, index), [data, index]);
   const first = monthOf(executive.first), last = monthOf(executive.lastComplete);
   const points: Point[] = executive.travel.map((v, i) => ({ month: first + i, value: v * today(first + i) }));
@@ -72,14 +74,15 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
   const of = (g: Term) => points.filter((p) => p.month >= g.from && p.month <= g.to);
   const average = (g: Term) => mean(of(g).map((p) => p.value));
   const highest = Math.max(...points.map((p) => p.value));
+  const leftOut = mean(executive.leftOut.map((v, i) => ({ month: first + i, value: v * today(first + i) })).filter((p) => p.month >= term.from && p.month <= term.to).map((p) => p.value));
   const trips = mean(executive.trips.slice(term.from - first, term.to - first + 1));
   const calm = of(term).filter((p) => !inPandemic(p.month)), hit = calm.length < of(term).length;
-  const when = (m: number, style: "short" | "long" = "short") => `${month((m % 12) + 1, style)} ${Math.floor(m / 12)}`;
+  const when = (m: number, style: "short" | "long" = "short") => `${month((m % 12) + 1, style)} ${style === "long" ? t("de ", "") : ""}${Math.floor(m / 12)}`;
   const error = executive.accuracy[0];
 
   return (
-    <div className="flex flex-1 flex-col gap-3 lg:min-h-[900px] xl:min-h-[660px]">
-      <div role="group" aria-label={t("Presidentes", "Presidents")} className="grid shrink-0 grid-cols-2 gap-px border border-line bg-line lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+    <div className="flex flex-1 flex-col gap-3 lg:min-h-[900px] xl:min-h-[660px] xl:[@media(max-height:750px)]:min-h-[720px]">
+      <div role="group" aria-label={t("Presidentes", "Presidents")} className={`grid shrink-0 grid-cols-2 gap-px border border-line bg-line xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none ${terms.length > 5 ? "lg:grid-cols-3" : "lg:grid-cols-5"}`}>
         {terms.map((g) => {
           const on = g === term, list = of(g);
           return (
@@ -102,16 +105,15 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
         })}
       </div>
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(340px,33%)]">
-        <div className="grid min-h-0 min-w-0 gap-3 lg:grid-rows-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 gap-3 lg:grid-rows-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <Panel
-            title={t(`No período ${term.name}, o governo federal gastou ${compact(average(term))} por mês em viagens`, `In the ${term.name} years, the federal government spent ${compact(average(term))} a month on travel`)}
-            note={t(`Passagens e diárias pagas pelo governo, em dinheiro de hoje, pelo ${indexName}.`, `Tickets and daily allowances paid by the government, in today's money, by ${indexName}.`)
-              + (lengthOf(term) < 12 ? t(` Deste período, só há dados até ${when(term.to, "long").replace(" ", " de ")}.`, ` From these years, there is only data through ${when(term.to, "long")}.`)
-                : term === terms[0] ? t(` Deste período, só há dados de ${years(term)}.`, ` From these years, there is only data for ${years(term)}.`) : "")}
+            title={t(`No período ${whole(term.name)}, o governo federal gastou ${compact(average(term))} por mês em viagens`, `In the ${whole(term.name)} years, the federal government spent ${compact(average(term))} a month on travel`)}
+            note={t(`Passagens e diárias ${term === terms[0] ? `de ${years(term)}` : `até ${when(term.to, "long")}`}, em dinheiro de hoje. Sem as Forças Armadas e o Itamaraty.`,
+              `${term === terms[0] ? `In ${years(term)}` : `Through ${when(term.to, "long")}`}, in today's money. Without the armed forces and the foreign service.`)}
             about={
               <>
-                {t("Ficam de fora os voos da FAB, que não têm preço publicado, as viagens que o portal marca como não realizadas, mesmo quando parte delas foi paga, as de mais de 90 dias e, para comparar os governos com a mesma régua, as Forças Armadas e o Itamaraty, que só entraram no sistema entre 2015 e 2021.",
-                  "Left out are Air Force flights, which have no published price, trips that the portal marks as not taken, even when part of them was paid, those of over 90 days and, so that every government is measured alike, the armed forces and the foreign ministry, which only joined the system between 2015 and 2021.")}
+                {t(`Para comparar os governos com a mesma régua, ficam de fora as Forças Armadas e o Itamaraty, que só entraram no sistema entre 2015 e 2021, e as viagens de mais de 90 dias, que demoram a aparecer. O que o portal registra delas soma mais ${compact(leftOut)} por mês neste período. Também não entram os voos da FAB, que não têm preço publicado, nem as viagens que o portal marca como não realizadas, mesmo quando parte delas foi paga.`,
+                  `So that every government is measured alike, this leaves out the armed forces and the foreign service, which only joined the system between 2015 and 2021, and trips of over 90 days, which take long to appear. What the portal records of them adds another ${compact(leftOut)} a month in these years. Air Force flights, which have no published price, are not included either, nor are trips that the portal marks as not taken, even when part of them was paid.`)}
                 <span className="mt-2 block">
                   {t(`O portal só tem dados completos desde 2014. Uma viagem aparece depois que as contas dela fecham, por isso os meses depois de ${when(last, "long")} são previsão. Ela errou ${percent(error.model)} em média ao prever o mês seguinte, contra ${percent(error.naive)} de repetir o ano anterior, sem contar a pandemia e o ano seguinte a ela.`,
                     `The portal only has complete data since 2014. A trip appears once its accounts are settled, so the months after ${when(last, "long")} are a forecast. It missed the next month by ${percent(error.model)} on average, against ${percent(error.naive)} for repeating the year before, leaving out the pandemic and the year after it.`)}
@@ -133,7 +135,7 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
           </Panel>
           <Cards executive={executive} today={today} chosen={term} when={when} choose={(name) => { const g = terms.find((g) => g.name === name); if (g) choose(g); }} choosable={terms.map((g) => g.name)} />
         </div>
-        <People executive={executive} today={today} term={term} />
+        <People executive={executive} today={today} term={term} when={when} />
       </div>
     </div>
   );
@@ -179,7 +181,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
       <svg
         width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
         aria-label={t("Gasto com viagens por mês. Use as setas para percorrer os meses.", "Travel spending by month. Use the arrow keys to move between months.")}
-        {...pointing((px) => setActive(clamp(Math.round(x.invert(px)))), () => setActive(null))} onClick={() => holder && choose(holder)}
+        {...pointing((px) => setActive(clamp(Math.round(x.invert(px)))), () => setActive(null))} onClick={(e) => { if (holder && !byTouch(e)) choose(holder); }}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && holder) choose(holder); }}
       >
         <defs>
@@ -234,7 +236,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
 const UNITS = ["office", "guard", "abin"] as const;
 type Unit = (typeof UNITS)[number];
 const COLORS: Record<Unit, [string, string]> = { office: ["#f2b651", "#cf8a26"], guard: ["#a06c1c", "#7d5517"], abin: ["#b4c0c5", "#87959b"] };
-type Bill = { month: number; parts: Record<Unit, number>; total: number; secret: number };
+type Bill = { month: number; parts: Record<Unit, number>; total: number; secret: number; officeSecret: number };
 
 /** The Presidency's cards. Every month since the end of 2012 is a bar, split by who paid. */
 function Cards({ executive: { cards }, today, chosen, choose, choosable, when }: {
@@ -245,23 +247,24 @@ function Cards({ executive: { cards }, today, chosen, choose, choosable, when }:
   const bills = cards.office.map((v, i): Bill | null => {
     if (v === null) return null;
     const k = today(first + i), parts = { office: v * k, abin: (cards.abin[i] ?? 0) * k, guard: ((cards.security[i] ?? 0) + (cards.vice[i] ?? 0) + (cards.other[i] ?? 0)) * k };
-    return { month: first + i, parts, total: parts.office + parts.abin + parts.guard, secret: (cards.secret[i] ?? 0) * k };
+    return { month: first + i, parts, total: parts.office + parts.abin + parts.guard, secret: (cards.secret[i] ?? 0) * k, officeSecret: (cards.officeSecret[i] ?? 0) * k };
   });
   const rows = governmentsIn(first, last).map((g) => {
     const list = bills.filter((b): b is Bill => b !== null && b.month >= g.from && b.month <= g.to), of = (pick: (b: Bill) => number) => mean(list.map(pick));
-    const total = of((b) => b.total);
-    return { ...g, parts: { office: of((b) => b.parts.office), abin: of((b) => b.parts.abin), guard: of((b) => b.parts.guard) }, total, secret: total ? of((b) => b.secret) / total : 0 };
+    const total = of((b) => b.total), office = of((b) => b.parts.office);
+    return { ...g, officeSecret: office ? of((b) => b.officeSecret) / office : 0, parts: { office, abin: of((b) => b.parts.abin), guard: of((b) => b.parts.guard) }, total, secret: total ? of((b) => b.secret) / total : 0 };
   });
   const row = rows.find((r) => r.name === chosen.name) ?? rows[rows.length - 1];
-  const names: Record<Unit, string> = { office: t("Administração da Presidência", "Presidency administration"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança, vice e outros", "Security, vice president, others") };
+  const names: Record<Unit, string> = { office: t("Administração da Presidência", "Presidency administration"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança, vice e outros", "Security, VP and others") };
   // Rounded down, because 99.97% is not all of it.
   const share = (value: number) => percent(Math.floor(1000 * value) / 10);
   return (
     <Panel
-      title={t(`${share(row.secret)} do cartão da Presidência no período ${row.name} é sigiloso`, `${share(row.secret)} of the Presidency's card spending in the ${row.name} years is secret`)}
+      title={t(`${share(row.secret)} do cartão da Presidência no período ${whole(row.name)} é sigiloso`, `${share(row.secret)} of the Presidency's card spending in the ${whole(row.name)} years is secret`)}
+      note={t("Média de compras por mês, em dinheiro de hoje.", "Average purchases a month, in today's money.")}
       about={t(
-        `Cada barra é um mês de compras, em dinheiro de hoje, de ${when(first, "long")} a ${when(last, "long")}. A Administração da Presidência paga as despesas do presidente e da equipe. O portal publica o valor, mas não o que foi comprado. A lei permite o sigilo por segurança, e a Abin trabalha quase toda sob ele.`,
-        `Each bar is a month of purchases, in today's money, from ${when(first, "long")} to ${when(last, "long")}. The Presidency administration pays for the president and the staff. The portal publishes the amount, but not what was bought. The law allows secrecy for security reasons, and almost all of the intelligence agency's spending is under it.`,
+        `Cada barra é um mês de compras, de ${when(first, "long")} a ${when(last, "long")}. A Administração da Presidência paga as despesas do presidente e da equipe. Das compras sigilosas, o portal publica o valor, mas não a data nem quem recebeu. A lei permite o sigilo por segurança. No período ${whole(row.name)}, ele cobre ${share(row.officeSecret)} do gasto da Administração da Presidência.`,
+        `Each bar is a month of purchases, from ${when(first, "long")} to ${when(last, "long")}. The Presidency administration pays for the president and the staff. Of secret purchases, the portal publishes the amount, but not the date or who was paid. The law allows secrecy for security reasons. In the ${whole(row.name)} years, it covers ${share(row.officeSecret)} of what the Presidency administration spent.`,
       )}
       table={{
         head: [t("Presidente", "President"), ...UNITS.map((u) => names[u]), t("Total por mês", "Total a month"), t("Sigiloso", "Secret")],
@@ -314,7 +317,7 @@ function Bills({ bills, first, rows, row, names, choose, choosable, when, share 
       <svg
         width={width} height={height} role="img" tabIndex={0} className={`absolute inset-0 block touch-pan-y ${active !== null && choosable.includes(holder(active).name) ? "cursor-pointer" : ""}`}
         aria-label={t("Gasto do cartão por mês. Use as setas para percorrer os meses.", "Card spending by month. Use the arrow keys to move between months.")}
-        {...pointing((px) => setActive(nearest(px)), () => setActive(null))} onClick={() => active !== null && choose(holder(active).name)}
+        {...pointing((px) => setActive(nearest(px)), () => setActive(null))} onClick={(e) => { if (active !== null && !byTouch(e)) choose(holder(active).name); }}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && active !== null) choose(holder(active).name); }}
       >
         <defs>
@@ -373,7 +376,7 @@ function Bills({ bills, first, rows, row, names, choose, choosable, when, share 
 const LISTED = 12;
 
 /** Who travelled in the chosen presidency: each minister, or everyone in each ministry. */
-function People({ executive, today, term }: { executive: Executive; today: (month: number) => number; term: Term }) {
+function People({ executive, today, term, when }: { executive: Executive; today: (month: number) => number; term: Term; when: (month: number, style?: "short" | "long") => string }) {
   const { t, lang, compact, money, number, percent } = useSettings();
   const [asked, setAsked] = useState<"people" | "ministries">("people");
   const first = monthOf(executive.first), known = term.from >= MINISTERS_FROM;
@@ -383,17 +386,23 @@ function People({ executive, today, term }: { executive: Executive; today: (mont
     return { key: m.n, name: m.n, detail: m[lang], value: sum(list.map(([i, v]) => v * today(first + i))), trips: sum(list.map(([, , n]) => n)) };
   }).filter((m) => m.trips).sort((a, b) => b.value - a.value);
   const by = ministers.length ? asked : "ministries", months = lengthOf(term);
-  const ministries = executive.ministries.map((m) => ({ key: m.pt, name: m[lang], detail: undefined, value: sum(m.values.map((v, i) => (inTerm(i) ? v * today(first + i) : 0))) / months, trips: 0 })).filter((m) => m.value > 0).sort((a, b) => b.value - a.value);
+  const ministries = executive.ministries.map((m) => ({ key: m.pt, name: m[lang], detail: m.without?.[lang === "pt" ? 0 : 1], value: sum(m.values.map((v, i) => (inTerm(i) ? v * today(first + i) : 0))) / months, trips: 0 })).filter((m) => m.value > 0).sort((a, b) => b.value - a.value);
+  const withDetail = (m: { name: string; detail?: string }) => <>{m.name}{m.detail && <span className="block text-[length:calc(11.5*var(--u))] font-normal text-muted">{m.detail}</span>}</>;
   const rows = by === "people" ? ministers : ministries, total = sum(rows.map((r) => r.value));
   return (
     <Panel
       title={by === "people" ? t(`${rows[0].name} teve o maior gasto com viagens entre os ministros`, `${rows[0].name} had the highest travel spending among ministers`) : t(`${rows[0].name}: ${percent(Math.round((100 * rows[0].value) / total))} do gasto com viagens`, `${rows[0].name}: ${percent(Math.round((100 * rows[0].value) / total))} of travel spending`)}
       note={by === "people"
-        ? t(`Total das viagens oficiais no período ${term.name}, em dinheiro de hoje. Voos da FAB não entram.`, `Total of official trips in the ${term.name} years, in today's money. Air Force flights are not included.`)
-        : t(`Média por mês no período ${term.name}, com todos os servidores.${known ? "" : " O portal só identifica os ministros a partir de 2019."}`, `Monthly average in the ${term.name} years, with all staff.${known ? "" : " The portal only identifies ministers from 2019 on."}`)}
+        ? t(`Total das viagens oficiais no período ${whole(term.name)}, até ${when(term.to, "long")}, em dinheiro de hoje. Voos da FAB não entram.`, `Total of official trips in the ${whole(term.name)} years, through ${when(term.to, "long")}, in today's money. Air Force flights are not included.`)
+        : t(`Média por mês no período ${whole(term.name)}, com os servidores de cada um.${known ? "" : " O portal só identifica os ministros a partir de 2019."}`, `Monthly average in the ${whole(term.name)} years, with the staff of each.${known ? "" : " The portal only identifies ministers from 2019 on."}`)}
+      about={by === "people"
+        ? t("Entram as viagens que o portal registra com o cargo de ministro, de qualquer duração. Quem chefiou mais de um ministério aparece naquele em que mais viajou.",
+          "These are the trips that the portal records under the role of minister, of any length. Those who led more than one ministry appear with the one they travelled most for.")
+        : t("O portal usa os nomes de hoje para todos os anos. Por isso, órgãos de governos passados podem aparecer em ministérios que ainda não existiam. As viagens de mais de 90 dias, as Forças Armadas e o Itamaraty ficam de fora.",
+          "The portal uses today's names for every year, so agencies of past governments may appear in ministries that did not exist yet. Trips of over 90 days, the armed forces and the foreign service are left out.")}
       table={by === "people"
-        ? { head: [t("Ministro", "Minister"), t("Viagens", "Trips"), t("Gasto", "Spending")], rows: ministers.map((m) => [<>{m.name}<span className="block text-[length:calc(11.5*var(--u))] font-normal text-muted">{m.detail}</span></>, number(m.trips), money(m.value)]), values: ministers.map((m) => m.value) }
-        : { head: [t("Ministério", "Ministry"), t("Por mês", "A month"), t("Parte do total", "Share")], rows: ministries.map((m) => [m.name, money(m.value), percent((100 * m.value) / total)]), values: ministries.map((m) => m.value) }}
+        ? { head: [t("Ministro", "Minister"), t("Viagens", "Trips"), t("Gasto", "Spending")], rows: ministers.map((m) => [withDetail(m), number(m.trips), money(m.value)]), values: ministers.map((m) => m.value) }
+        : { head: [t("Ministério", "Ministry"), t("Por mês", "A month"), t("Parte do total", "Share")], rows: ministries.map((m) => [withDetail(m), money(m.value), percent((100 * m.value) / total)]), values: ministries.map((m) => m.value) }}
     >
       {ministers.length > 0 && (
         <div className="-mt-1 mb-2"><Segmented label={t("Ver por", "View by")} value={by} onChange={setAsked} options={[["people", t("Ministros", "Ministers")], ["ministries", t("Ministérios", "Ministries")]]} /></div>

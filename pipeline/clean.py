@@ -6,6 +6,7 @@ than the local ones.
 Usage: uv run python -m pipeline.clean [year ...]
 """
 
+import functools
 import http.client
 import io
 import os
@@ -15,6 +16,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from datetime import date
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
@@ -39,6 +41,21 @@ POSITIVE_IN_SOURCE = r"^(PASSAGEM AÉREA - (SIGEPA|RPA|MISSÃO OFICIAL)|COMPLEME
 CPF = r"(^|\D)(?:\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}|\d{9,13}|000\d{11})(\D|$)"
 
 
+def discreet[**P, T](function: Callable[P, T]) -> Callable[P, T]:
+    """Keeps the source's rows out of the job's log, which is public.
+
+    Polars puts what it cannot read in its errors, and one broken line can bring the rest of the
+    file along, with the names and personal ids in it.
+    """
+    @functools.wraps(function)
+    def call(*args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return function(*args, **kwargs)
+        except pl.exceptions.PolarsError as error:
+            raise ValueError(f"{function.__name__}({args[0]}): {type(error).__name__}") from None
+    return call
+
+
 def refresh(path: Path, url: str, attempts: int = 4) -> Path:
     """Downloads `url`, unless the local copy is already the latest one."""
     request = urllib.request.Request(url)
@@ -59,6 +76,9 @@ def refresh(path: Path, url: str, attempts: int = 4) -> Path:
             if attempt == attempts:
                 raise
         time.sleep(5 * 2**attempt)
+    if path.suffix == ".zip" and not zipfile.is_zipfile(io.BytesIO(content)):
+        # A page instead of the file. Written, it would take the place of a good copy.
+        raise ValueError(f"{url} did not answer with a zip file")
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".part")
     partial.write_bytes(content)
@@ -144,6 +164,7 @@ def validate(raw: pl.DataFrame, data: pl.DataFrame, year: int) -> None:
         raise ValueError(f"{year}: " + "; ".join(problems))
 
 
+@discreet
 def run(year: int) -> str:
     try:
         raw = read_raw(refresh(RAW / f"{year}.zip", URL.format(year=year)))
