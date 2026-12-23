@@ -1,5 +1,5 @@
-import overview from "../../../public/data/overview.json";
 import { STATES } from "../data";
+import { currentOverview } from "../published";
 import type { QuestionId } from "../questions";
 import type { Answer } from "./index";
 import { compileExpenses, compileSpending, type ExpensesInput, type SpendingInput } from "./query";
@@ -20,6 +20,7 @@ export function ready(id: QuestionId, lang: Lang): Promise<Answer> {
 
 async function write(id: QuestionId, lang: Lang): Promise<Answer> {
   const pt = lang === "pt";
+  const overview = await currentOverview();
   const money = (value: number) => new Intl.NumberFormat(pt ? "pt-BR" : "en-US", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(value);
   const spending = (input: SpendingInput) => answer(input, false, (r) => compileSpending(input, r), { kind: "spending", measure: input.measure ?? "total", groups: input.group_by ?? [] });
   const expenses = (input: ExpensesInput) => answer(input, true, (r) => compileExpenses(input, r), { kind: "expenses", measure: "total", groups: [] });
@@ -33,6 +34,10 @@ async function write(id: QuestionId, lang: Lang): Promise<Answer> {
   const say = (portuguese: string, english: string) => (pt ? portuguese : english);
   const percent = (value: number) => `${new Intl.NumberFormat(pt ? "pt-BR" : "en-US", { maximumFractionDigits: 1 }).format(Math.abs(value))}%`;
   const top = (result: Result) => ({ name: result.rows[0], value: money(Number(result.rows[0].value)) });
+
+  // The year is over once its December is complete.
+  const [year, last] = overview.lastComplete;
+  const soFar = year * 100 + last < 202612 ? say(" até agora", " so far") : "";
 
   if (id === "fuel") {
     const result = await rows(spending({ from: "2024", to: "2024", group_by: ["deputy"], categories: ["fuel"] }));
@@ -52,8 +57,8 @@ async function write(id: QuestionId, lang: Lang): Promise<Answer> {
     const category = overview.categories.find((c) => c.key === result.rows[0].category)?.[lang] ?? String(result.rows[0].category);
     const share = (100 * Number(result.rows[0].value)) / (result.overall ?? 1);
     return reply(say(
-      `${category} é a maior categoria de 2026 até agora: ${top(result).value}, ou ${percent(share)} de todo o gasto.`,
-      `${category} is the largest category of 2026 so far: ${top(result).value}, or ${percent(share)} of all spending.`), result);
+      `${category} é a maior categoria de 2026${soFar}: ${top(result).value}, ou ${percent(share)} de todo o gasto.`,
+      `${category} is the largest category of 2026${soFar}: ${top(result).value}, or ${percent(share)} of all spending.`), result);
   }
   if (id === "companies") {
     const result = await rows(spending({ from: "2025", to: "2025", group_by: ["supplier"] }));
@@ -68,11 +73,11 @@ async function write(id: QuestionId, lang: Lang): Promise<Answer> {
       `In 2025, monthly spending ranged from ${money(Math.min(...values))} to ${money(Math.max(...values))}.`), result);
   }
   if (id === "pandemic") {
-    const { gap, gapPercent, year } = overview.pandemic;
+    const { gap, gapPercent, year: hit } = overview.pandemic;
     const result = await rows(spending({ from: "2018", to: "2022", group_by: ["year"] }));
     return reply(say(
-      `De março a dezembro de ${year}, o gasto ficou cerca de ${money(-gap)} abaixo do que o modelo esperava antes da pandemia, ou ${percent(gapPercent)} a menos.`,
-      `From March to December ${year}, spending was about ${money(-gap)} below what the model expected before the pandemic, or ${percent(gapPercent)} less.`), result);
+      `De março a dezembro de ${hit}, o gasto ficou cerca de ${money(-gap)} abaixo do que o modelo esperava antes da pandemia, ou ${percent(gapPercent)} a menos.`,
+      `From March to December ${hit}, spending was about ${money(-gap)} below what the model expected before the pandemic, or ${percent(gapPercent)} less.`), result);
   }
   if (id === "accuracy") {
     const [month, , quarter] = overview.accuracy;
@@ -99,7 +104,7 @@ async function write(id: QuestionId, lang: Lang): Promise<Answer> {
   if (id === "largest") {
     const result = await rows(expenses({ from: "2026", to: "2026" }));
     const [first] = result.rows;
-    return reply(pt ? `A maior despesa de 2026 até agora é de ${money(Number(first.value))}, de ${first.deputy}, paga a ${first.supplier}.` : `The largest expense of 2026 so far is ${money(Number(first.value))}, by ${first.deputy}, paid to ${first.supplier}.`, result);
+    return reply(pt ? `A maior despesa de 2026${soFar} é de ${money(Number(first.value))}, de ${first.deputy}, paga a ${first.supplier}.` : `The largest expense of 2026${soFar} is ${money(Number(first.value))}, by ${first.deputy}, paid to ${first.supplier}.`, result);
   }
   if (id === "december") {
     // The forecast reaches three months ahead, so for part of the year December is not in it.

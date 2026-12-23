@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { STATES } from "@/lib/data";
-import overview from "../../../public/data/overview.json";
+import { STATES, type Overview } from "@/lib/data";
+import { currentOverview } from "../published";
 import {
   compileExpenses, compileSpending, expensesForm, expensesInput, isSeries, peopleOnly, problem, readable, resolve, rowLimit, run,
   SERIES_CAP, spendingForm, spendingInput, yearMonth, type Compiled, type ExpensesInput, type Resolved, type Row, type SpendingInput,
@@ -21,18 +21,15 @@ export type Result = {
 export type Lang = "pt" | "en";
 type Output = { error: string } | { notes: string[]; result: Result };
 
-const [year, month] = overview.lastComplete;
-const LAST_COMPLETE = year * 100 + month;
-
 /** Whether a row reaches past the last complete month. */
-function isPartial(row: Row, input: ExpensesInput | SpendingInput): boolean {
+function isPartial(row: Row, input: ExpensesInput | SpendingInput, lastComplete: number): boolean {
   const to = yearMonth(input.to, true)!;
   const months = input.months?.length ? input.months : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const years = row.year == null ? [Math.floor(to / 100), Math.floor(to / 100) - 1] : [Number(row.year)];
   const from = yearMonth(input.from, false)!;
   return years.some((y) => (row.month == null ? months : [Number(row.month)]).some((m) => {
     const at = y * 100 + m;
-    return at > LAST_COMPLETE && at >= from && at <= to;
+    return at > lastComplete && at >= from && at <= to;
   }));
 }
 
@@ -57,7 +54,8 @@ export async function answer(
   const overall = rows[0]?.overall == null ? undefined : Number(rows[0].overall);
   rows = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "overall")));
 
-  const partial = rows.map((row) => isPartial(row, input));
+  const [year, month] = (await currentOverview()).lastComplete;
+  const partial = rows.map((row) => isPartial(row, input, year * 100 + month));
   const notes: string[] = [];
   if (shape.measure === "average_per_deputy_month") notes.push("Values are per deputy per month. Say so.");
   if (resolved.label) notes.push(`Deputy: ${resolved.label}`);
@@ -97,11 +95,11 @@ async function checked<T>(schema: z.ZodType<T>, form: unknown, then: (input: T) 
   return parsed.success ? then(parsed.data) : { error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") };
 }
 
-export const createTools = (lang: Lang) => {
+export const createTools = (lang: Lang, overview: Overview) => {
   const toModelOutput = ({ output }: { output: unknown }) => ({ type: "text" as const, value: forModel(output as Output, lang) });
   return {
     query_spending: tool({
-      description: "Totals, averages, counts and rankings of deputies' expenses, 2009 to 2026.",
+      description: "Totals, averages, counts and rankings of deputies' expenses, from 2009 to today.",
       inputSchema: spendingForm,
       execute: (form) => checked(spendingInput, form, (input) => answer(
         input,
@@ -112,7 +110,7 @@ export const createTools = (lang: Lang) => {
       toModelOutput,
     }),
     list_expenses: tool({
-      description: "The largest single invoices (maiores despesas individuais), with deputy, supplier and date, for any period in 2023, 2024, 2025 and 2026. Not for who spent or received most in total: use query_spending for that.",
+      description: "The largest single invoices (maiores despesas individuais), with deputy, supplier and date, for any period since 2023. Not for who spent or received most in total: use query_spending for that.",
       inputSchema: expensesForm,
       execute: (form) => checked(expensesInput, form, (input) =>
         answer(input, true, (resolved) => compileExpenses(input, resolved), { kind: "expenses", measure: "total", groups: [] })),

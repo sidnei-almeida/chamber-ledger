@@ -42,7 +42,7 @@ export function History({ data }: { data: Overview }) {
       ),
     ],
     calendar: [
-      t("Dezoito anos de gasto, mês a mês", "Eighteen years of spending, month by month"),
+      t("Todos os anos de gasto, mês a mês", "Every year of spending, month by month"),
       t("Quanto mais claro, maior o gasto. Os anos em negrito tiveram eleição geral.", "Brighter means more spending. Years in bold had a general election."),
     ],
   };

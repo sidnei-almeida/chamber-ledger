@@ -50,10 +50,14 @@ export type DeputyYear = {
   top: { d: string | null; c: string; s: string | null; v: number; u: string | null }[];
 };
 
+/** The newest year with deputy detail. In the first months of a year it is still the one before. */
+export const newestOf = (data: Overview) => Math.max(...Object.keys(data.deputies).map(Number));
 /** Years with deputy detail, oldest first. */
-export const YEARS = Array.from({ length: 17 }, (_, i) => 2010 + i);
+export const yearsOf = (data: Overview) => Array.from({ length: newestOf(data) - 2009 }, (_, i) => 2010 + i);
 /** Who was president, by the first year of the term. */
-export const PRESIDENTS: Record<number, string> = { 2007: "Lula 2", 2011: "Dilma 1", 2015: "Dilma/Temer", 2019: "Bolsonaro", 2023: "Lula 3" };
+const PRESIDENTS: Record<number, string> = { 2007: "Lula 2", 2011: "Dilma 1", 2015: "Dilma/Temer", 2019: "Bolsonaro", 2023: "Lula 3" };
+/** A term that is not in the list yet goes by its years. */
+export const presidentOf = (first: number) => PRESIDENTS[first] ?? `${first}–${first + 3}`;
 export const termOf = (year: number) => year - ((year - 2011 + 4) % 4);
 /** Averages over fewer months than this say little about a deputy. */
 export const MIN_MONTHS = 3;

@@ -13,8 +13,9 @@ export function Outlook({ data, brief = false }: { data: Overview; brief?: boole
   const [ref, width, height] = useSize<HTMLDivElement>([660, 280]);
   const [active, setActive] = useState<number | null>(null);
   const [year, last] = data.lastComplete;
-  const past = data.monthly.filter((p) => p.y === year && p.m <= last).map((p) => ({ m: p.m, value: p.v, forecast: null }));
-  const future = data.forecast.map((f) => ({ m: f.m, value: f.v, forecast: f }));
+  // The last nine complete months, whatever the year.
+  const past = data.monthly.filter((p) => p.y < year || (p.y === year && p.m <= last)).slice(-9).map((p) => ({ y: p.y, m: p.m, value: p.v, forecast: null }));
+  const future = data.forecast.map((f) => ({ y: f.y, m: f.m, value: f.v, forecast: f }));
   const bars = [...past, ...future];
   const k = useScale();
   // First what is known, then the forecast opens from its last point, then the invoices arrive.
@@ -103,7 +104,7 @@ export function Outlook({ data, brief = false }: { data: Overview; brief?: boole
         </svg>
         {active !== null && (
           <Tooltip
-            x={x(active)} y={height / 2} width={width} title={`${month(bars[active].m, "long")} ${year}`} figure={money(bars[active].value)} unit={bars[active].forecast ? t("previstos", "forecast") : undefined}
+            x={x(active)} y={height / 2} width={width} title={`${month(bars[active].m, "long")} ${bars[active].y}`} figure={money(bars[active].value)} unit={bars[active].forecast ? t("previstos", "forecast") : undefined}
             details={[bars[active].forecast && { name: t("Já recebido", "Received so far"), value: compact(bars[active].forecast.received), color: "var(--color-second)" }]}
           >
             {bars[active].forecast && <Range {...bars[active].forecast} format={compact} />}

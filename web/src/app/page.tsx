@@ -1,7 +1,6 @@
-import overview from "../../public/data/overview.json";
 import { Dashboard } from "@/components/Dashboard";
-import type { Overview } from "@/lib/data";
+import { pageOverview } from "@/lib/page-data";
 
-export default function Page() {
-  return <Dashboard data={overview as unknown as Overview} />;
+export default async function Page() {
+  return <Dashboard data={await pageOverview()} />;
 }

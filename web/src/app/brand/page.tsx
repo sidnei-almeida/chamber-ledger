@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import overview from "../../../public/data/overview.json";
+import type { Overview } from "@/lib/data";
+import { pageOverview } from "@/lib/page-data";
 import { Logo, Symbol } from "@/components/Logo";
 
 export const metadata: Metadata = { title: "Kit de marca · Chamber Ledger" };
@@ -26,7 +27,7 @@ function contrast(a: string, b: string) {
 }
 
 /** Every complete month since 2009, as a city mirrored in water. */
-function Skyline() {
+function Skyline({ overview }: { overview: Overview }) {
   const [year, last] = overview.lastComplete;
   const months = overview.monthly.filter((p) => p.y < year || p.m <= last);
   const top = Math.max(...months.map((p) => p.v));
@@ -56,7 +57,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const Text = ({ children }: { children: React.ReactNode }) => <p className="max-w-[58ch] text-[16px] leading-relaxed text-muted">{children}</p>;
 
-export default function Brand() {
+export default async function Brand() {
+  const overview = await pageOverview();
   return (
     <main className="mx-auto max-w-[1240px] overflow-x-clip px-5 sm:px-8">
       <header className="flex min-h-dvh flex-col justify-between pt-8">
@@ -67,7 +69,7 @@ export default function Brand() {
             O kit de marca do Chamber Ledger. A ideia é Brasília à noite: tudo escuro, e a luz só onde está o dado.
           </p>
         </div>
-        <Skyline />
+        <Skyline overview={overview} />
       </header>
 
       <Section title="O símbolo é a cúpula da Câmara, feita de barras.">

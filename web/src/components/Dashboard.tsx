@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { median, PRESIDENTS, STATES, termOf, YEARS, type Deputy, type Overview, type YearDetail } from "@/lib/data";
+import { median, newestOf, presidentOf, STATES, termOf, yearsOf, type Deputy, type Overview, type YearDetail } from "@/lib/data";
 import { SettingsProvider, useSettings, useUrlParams, type Lang } from "@/lib/settings";
 import { Ask } from "./Ask";
 import { CeilingUse, PublicityBan } from "./Ceiling";
@@ -44,7 +44,7 @@ const ICONS: Record<View, string> = {
 /** Older years come from their own file. The page keeps the last one it had until the next arrives. */
 function useYear(data: Overview, requested: string) {
   const [loaded, setLoaded] = useState<Record<string, YearDetail>>(() => Object.fromEntries(Object.entries(data.deputies).map(([y, deputies]) => [y, { deputies, stateMedians: data.stateMedians[y] }])));
-  const [shown, setShown] = useState(String(YEARS[YEARS.length - 1]));
+  const [shown, setShown] = useState(String(newestOf(data)));
   const [failed, setFailed] = useState<string | null>(null);
   const ready = Boolean(loaded[requested]);
   if (ready && shown !== requested) setShown(requested);
@@ -64,8 +64,8 @@ function useYear(data: Overview, requested: string) {
 function Page({ data, url: [params, update] }: { data: Overview; url: Params }) {
   const { t, lang, real, date, compact } = useSettings();
   const scale = useScale();
-  const newest = String(YEARS[YEARS.length - 1]);
-  const asked = params.get("year") ?? "", requested = YEARS.includes(Number(asked)) ? asked : newest;
+  const years = yearsOf(data), newest = String(newestOf(data));
+  const asked = params.get("year") ?? "", requested = years.includes(Number(asked)) ? asked : newest;
   const { year, detail, failed } = useYear(data, requested);
   const uf = STATES[params.get("state") ?? ""] ? params.get("state")! : "";
   const { deputies } = detail;
@@ -95,9 +95,9 @@ function Page({ data, url: [params, update] }: { data: Overview; url: Params }) 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
           <YearPicker
             value={requested} onChange={(v) => update({ year: v === newest ? null : v })}
-            years={YEARS.map((y) => {
+            years={years.map((y) => {
               const months = amounts(y, real);
-              return { year: String(y), months: Array.from({ length: 12 }, (_, i) => months[i] ?? 0), term: PRESIDENTS[termOf(y)], hint: `${t("média por mês em", "monthly average in")} ${y}|${compact(average(y, real))}` };
+              return { year: String(y), months: Array.from({ length: 12 }, (_, i) => months[i] ?? 0), term: presidentOf(termOf(y)), hint: `${t("média por mês em", "monthly average in")} ${y}|${compact(average(y, real))}` };
             })}
           />
           {failed && <p role="alert" className="-mt-3 text-[length:calc(12*var(--u))] text-ink">{t(`Não foi possível abrir ${requested}. A tela ainda mostra ${year}.`, `${requested} could not be opened. The page still shows ${year}.`)}</p>}
@@ -229,7 +229,7 @@ function Figures({ data, year, list }: { data: Overview; year: number; list: Ran
   const until = year === latest ? last : 12;
   const value = (y: number) => data.monthly.filter((p) => p.y === y && p.m <= until).reduce((sum, p) => sum + (real ? p.r : p.v), 0);
   // 2009 is not a full year, so 2010 has nothing to be compared with.
-  const against = year > YEARS[0] ? `, ${percent(100 * (value(year) / value(year - 1) - 1), true)} ${t("contra", "against")} ${year - 1}` : "";
+  const against = year > yearsOf(data)[0] ? `, ${percent(100 * (value(year) / value(year - 1) - 1), true)} ${t("contra", "against")} ${year - 1}` : "";
   const typical = median(list.map((d) => d.avg));
   const ceiling = data.ceiling.years.find((c) => c.y === year) ?? data.ceiling.years[data.ceiling.years.length - 1];
   return (

@@ -3,12 +3,11 @@
 import { scaleLinear } from "d3-scale";
 import { curveMonotoneX, line } from "d3-shape";
 import { useState } from "react";
-import { PRESIDENTS, type Overview } from "@/lib/data";
+import { presidentOf, type Overview } from "@/lib/data";
 import { useSettings, type useUrlParams } from "@/lib/settings";
 import { Count, turn, useEntrance, useTween } from "./motion";
 import { Key, Panel, Tooltip, useScale, useSize } from "./ui";
 
-const FIRSTS = Object.keys(PRESIDENTS).map(Number).filter((first) => first >= 2011);
 const LATER = "var(--color-light)", EARLIER = "var(--color-second)";
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
 /** The first months of 2020's restrictions, counted from January 2019. */
@@ -18,12 +17,13 @@ const PANDEMIC = { term: 2019, from: 14, to: 23 };
 export function Terms({ data, url: [params, update] }: { data: Overview; url: ReturnType<typeof useUrlParams> }) {
   const { t, compact, percent, money, month } = useSettings();
   const [year, last] = data.lastComplete;
+  const firsts = Object.keys(data.terms).map(Number);
   const lengthOf = (first: number) => Math.min(48, (year - first) * 12 + last);
   const totals = (first: number) => {
     const categories = Object.values(data.terms[first]);
     return Array.from({ length: lengthOf(first) }, (_, i) => sum(categories.map((c) => c[i])));
   };
-  const asked = (params.get("terms") ?? "").split("-").map(Number).filter((first) => FIRSTS.includes(first));
+  const asked = (params.get("terms") ?? "").split("-").map(Number).filter((first) => firsts.includes(first));
   // The order is that of the clicks: a third choice takes the place of the older one.
   const chosen = new Set(asked).size === 2 ? asked : [2019, 2023];
   const [a, b] = [...chosen].sort((x, y) => x - y);
@@ -33,10 +33,10 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
   const left = totals(a), right = totals(b);
   const average = (list: number[]) => sum(list.slice(0, months)) / months;
   const change = 100 * (average(right) / average(left) - 1);
-  const names = (first: number) => PRESIDENTS[first];
+  const names = presidentOf;
   const span = (first: number) => `${first}–${Math.min(first + 3, year)}`;
   const label = (first: number) => `${names(first)} (${span(first)})`;
-  const highest = Math.max(...FIRSTS.flatMap(totals));
+  const highest = Math.max(...firsts.flatMap(totals));
 
   const categories = data.categories.map((c) => ({
     key: c.key, name: t(c.pt, c.en), a: average(data.terms[a][c.key] ?? [0]), b: average(data.terms[b][c.key] ?? [0]),
@@ -49,8 +49,8 @@ export function Terms({ data, url: [params, update] }: { data: Overview; url: Re
 
   return (
     <div className="flex flex-1 flex-col gap-3 lg:min-h-[600px]">
-      <div role="group" aria-label={t("Governos para comparar", "Terms to compare")} className="grid shrink-0 grid-cols-2 gap-px border border-line bg-line lg:grid-cols-4">
-        {FIRSTS.map((first) => {
+      <div role="group" aria-label={t("Governos para comparar", "Terms to compare")} className="grid shrink-0 grid-cols-2 gap-px border border-line bg-line lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+        {firsts.map((first) => {
           const list = totals(first), color = first === b ? LATER : first === a ? EARLIER : null;
           return (
             <button key={first} type="button" aria-pressed={Boolean(color)} onClick={() => choose(first)} className="group relative flex items-end justify-between gap-4 bg-surface px-4 pt-3.5 pb-3 text-left transition-colors hover:bg-raised xl:px-5">
@@ -154,7 +154,7 @@ function Lines({ a, b }: { a: Line; b: Line }) {
           <g>
             <rect x={x(PANDEMIC.from - 0.5)} y={top} width={x(reached) - x(0)} height={height - top - bottom} fill="var(--color-second)" opacity={0.06} />
             <line x1={x(PANDEMIC.from - 0.5)} x2={x(PANDEMIC.from - 0.5 + reached)} y1={top} y2={top} stroke="var(--color-second)" strokeWidth={2} opacity={0.6} />
-            <text x={x(PANDEMIC.from - 0.5)} y={top - 8 * k} className="fill-muted text-[length:calc(12*var(--u))]">{width < 600 ? t("Pandemia", "Pandemic") : t(`Pandemia, no período ${PRESIDENTS[PANDEMIC.term]}`, `Pandemic, in the ${PRESIDENTS[PANDEMIC.term]} years`)}</text>
+            <text x={x(PANDEMIC.from - 0.5)} y={top - 8 * k} className="fill-muted text-[length:calc(12*var(--u))]">{width < 600 ? t("Pandemia", "Pandemic") : t(`Pandemia, no período ${presidentOf(PANDEMIC.term)}`, `Pandemic, in the ${presidentOf(PANDEMIC.term)} years`)}</text>
           </g>
         )}
         <g clipPath="url(#terms-reach)">
@@ -172,10 +172,10 @@ function Lines({ a, b }: { a: Line; b: Line }) {
         <Tooltip
           x={x(active)} y={height / 2} width={width} title={t(`${month((active % 12) + 1, "long")} do ${Math.floor(active / 12) + 1}º ano`, `${month((active % 12) + 1, "long")} of year ${Math.floor(active / 12) + 1}`)}
           figure={shown.a && shown.b ? percent(Math.round(100 * (shown.b / shown.a - 1)), true) : money(shown.b ?? shown.a)}
-          unit={shown.a && shown.b ? t(`${PRESIDENTS[b.first]} contra ${PRESIDENTS[a.first]}`, `${PRESIDENTS[b.first]} against ${PRESIDENTS[a.first]}`) : undefined}
+          unit={shown.a && shown.b ? t(`${presidentOf(b.first)} contra ${presidentOf(a.first)}`, `${presidentOf(b.first)} against ${presidentOf(a.first)}`) : undefined}
           details={[
-            shown.b !== undefined && { name: `${PRESIDENTS[b.first]}, ${when(b.first, active)}`, value: compact(shown.b), color: LATER, strong: true },
-            shown.a !== undefined && { name: `${PRESIDENTS[a.first]}, ${when(a.first, active)}`, value: compact(shown.a), color: EARLIER },
+            shown.b !== undefined && { name: `${presidentOf(b.first)}, ${when(b.first, active)}`, value: compact(shown.b), color: LATER, strong: true },
+            shown.a !== undefined && { name: `${presidentOf(a.first)}, ${when(a.first, active)}`, value: compact(shown.a), color: EARLIER },
           ]}
         />
       )}

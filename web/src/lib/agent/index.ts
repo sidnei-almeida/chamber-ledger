@@ -1,19 +1,18 @@
 import { createGroq } from "@ai-sdk/groq";
 import { APICallError, isStepCount, ToolLoopAgent, type ModelMessage } from "ai";
-import overview from "../../../public/data/overview.json";
+import { currentOverview } from "../published";
 import type { Outage } from "../questions";
 import { amountsIn, numbersIn, tidyAmounts, unsupported } from "./amounts";
 import { createTools, type Lang, type Result } from "./tools";
 
 // Limits are counted per model, so the next one also covers the first when it is busy.
 const MODELS = (process.env.GROQ_MODELS ?? "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b").split(",");
-const [year, month] = overview.lastComplete;
 // Leaves time for the others when one hangs.
 const ATTEMPT = 18_000;
 
-const instructions = (lang: Lang) => `You answer questions about the expense allowance (cota parlamentar, CEAP) of Brazil's federal deputies.
+const instructions = (lang: Lang, [year, month]: [number, number]) => `You answer questions about the expense allowance (cota parlamentar, CEAP) of Brazil's federal deputies.
 
-Data: every expense from 2009 to 2026, in reais, not adjusted for inflation. The last complete month is ${month}/${year}. "This year" is ${year}.
+Data: every expense from 2009 to today, in reais, not adjusted for inflation. The last complete month is ${month}/${year}. "This year" is ${year}.
 
 Rules:
 - Every number about spending must come from a tool result in this conversation. Never use memory or guess.
@@ -70,6 +69,7 @@ export async function ask(question: string, history: Turn[], { signal, page }: {
   const known = outage();
   if (known) throw new AskError(known);
   const lang = languageOf(question, page);
+  const overview = await currentOverview();
   const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
   let failure: unknown;
   const waits: (number | null)[] = [];
@@ -77,8 +77,8 @@ export async function ask(question: string, history: Turn[], { signal, page }: {
     try {
       const agent = new ToolLoopAgent({
         model: groq(model),
-        instructions: instructions(lang),
-        tools: createTools(lang),
+        instructions: instructions(lang, overview.lastComplete),
+        tools: createTools(lang, overview),
         stopWhen: isStepCount(6),
         maxOutputTokens: 1200,
         temperature: 0,

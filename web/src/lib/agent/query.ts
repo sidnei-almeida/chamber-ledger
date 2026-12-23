@@ -311,7 +311,8 @@ export function problem(input: Filters, needsDetail: boolean): string | null {
   const to = yearMonth(input.to, true);
   if (!from || !to) return "from and to must be months such as 2024-01.";
   if (from > to) return "from is after to.";
-  if (to < 200901 || from > 202612) return "The data covers 2009 to 2026.";
+  const thisYear = new Date().getFullYear();
+  if (to < 200901 || from > thisYear * 100 + 12) return `The data covers 2009 to ${thisYear}.`;
   if (needsDetail && from < FIRST_DETAIL_YEAR * 100) {
     return `Suppliers and single expenses are only available from ${FIRST_DETAIL_YEAR}. Tell the reader; only query from ${FIRST_DETAIL_YEAR}-01 if that still helps.`;
   }

@@ -6,6 +6,7 @@ import { ask as askAI, AskError, languageOf, outage, waitOf } from "../src/lib/a
 import { tidyAmounts, unsupported } from "../src/lib/agent/amounts";
 import { compileExpenses, compileSpending, readable, run, spendingInput, type ExpensesInput, type SpendingInput } from "../src/lib/agent/query";
 import { ready } from "../src/lib/agent/ready";
+import { currentOverview } from "../src/lib/published";
 import { QUESTIONS, recognise, type QuestionId } from "../src/lib/questions";
 import { answer, forModel } from "../src/lib/agent/tools";
 
@@ -205,6 +206,7 @@ test("when every model is out of quota, the AI rests and is not called again", a
   process.env.AI_OFF = "1";
   assert.equal(outage(), "off");
   Object.assign(process.env, { AI_OFF: "", GROQ_API_KEY: "test" });
+  await currentOverview(); // The database is read before the network is faked.
   const calls = t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: { message: "limit" } }), { status: 429, headers: { "retry-after": "90", "content-type": "application/json" } }));
   t.mock.method(console, "error", () => {});
   const quota = (error: unknown) => error instanceof AskError && error.outage === "quota";
@@ -222,6 +224,7 @@ test("one busy model among others that failed is not a used-up quota", async (t)
   t.after(() => { Object.assign(process.env, { AI_OFF: AI_OFF ?? "", GROQ_API_KEY: GROQ_API_KEY ?? "" }); t.mock.timers.reset(); });
   Object.assign(process.env, { AI_OFF: "", GROQ_API_KEY: "test" });
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3_600_000 }); // Past the wait of the test above.
+  await currentOverview();
   let calls = 0;
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: { message: "x" } }), { status: calls++ ? 400 : 429, headers: { "content-type": "application/json" } }));
   t.mock.method(console, "error", () => {});

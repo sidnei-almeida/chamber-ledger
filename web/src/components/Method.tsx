@@ -1,6 +1,6 @@
 "use client";
 
-import { median, MIN_MONTHS, STATES, type Overview } from "@/lib/data";
+import { median, MIN_MONTHS, newestOf, STATES, type Overview } from "@/lib/data";
 import { useSettings } from "@/lib/settings";
 import { Count, turn, useEntrance } from "./motion";
 import { useScale, useSize } from "./ui";
@@ -27,7 +27,7 @@ export function Method({ data }: { data: Overview }) {
   const [year, last] = data.lastComplete;
   const full = last === 12 ? year : year - 1;
   const few = data.deputies[full].filter((d) => d.m < MIN_MONTHS).length;
-  const share = Math.round(100 * data.linked[year]);
+  const share = Math.round(100 * data.linked[newestOf(data)]);
   return (
     <section className="flex flex-1 flex-col lg:min-h-[640px]">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-12 gap-y-4 pt-1 pb-[calc(22*var(--u))]">
@@ -54,7 +54,7 @@ export function Method({ data }: { data: Overview }) {
           <Averages data={data} year={full} />
         </Rule>
         <Rule title={t("Nem toda despesa tem nota publicada", "Not every expense has a published invoice")}
-          text={t(`Em ${year}, ${percent(share)} dos lançamentos trazem o link da nota. Os outros mostram só valor, data e fornecedor.`, `In ${year}, ${percent(share)} of entries link to the invoice. The others show only the amount, date and supplier.`)}>
+          text={t(`Em ${newestOf(data)}, ${percent(share)} dos lançamentos trazem o link da nota. Os outros mostram só valor, data e fornecedor.`, `In ${newestOf(data)}, ${percent(share)} of entries link to the invoice. The others show only the amount, date and supplier.`)}>
           <Invoices share={share} />
         </Rule>
       </div>
