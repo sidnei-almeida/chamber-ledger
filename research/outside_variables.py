@@ -20,7 +20,7 @@ import numpy as np
 import polars as pl
 
 from pipeline.clean import ROOT, YEARS
-from pipeline.forecast import LAST_COMPLETE, TEST_YEARS, fit_predict, monthly_panel
+from pipeline.forecast import LAST_COMPLETE, TEST_YEARS, backtest, chamber_totals
 from research.evaluation import yearly_error
 
 RESULTS = Path(__file__).with_name("results")
@@ -28,14 +28,14 @@ OUTSIDE = ROOT / "data" / "outside"
 CHAMBER = "https://dadosabertos.camara.leg.br/arquivos/{name}/csv/{name}-{year}.csv"
 CENTRAL_BANK = (
     "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{code}/dados"
-    "?formato=json&dataInicial=01/01/2008&dataFinal=31/12/2026"
+    "?formato=json&dataInicial=01/01/2008"
 )
 ANAC = (
     "https://sistemas.anac.gov.br/dadosabertos/Voos%20e%20opera%C3%A7%C3%B5es%20a%C3%A9reas/"
     "Dados%20Estat%C3%ADsticos%20do%20Transporte%20A%C3%A9reo/Dados_Estatisticos.csv"
 )
 FIRST = 2008 * 12
-MONTHS = 2027 * 12 - FIRST
+MONTHS = LAST_COMPLETE + 13 - FIRST
 FIRST_CORRECTED = 2013  # the model needs a few years before its errors mean anything
 # Months between the end of a month and the publication of its value.
 DELAY = {"Events": 0, "Votes": 0, "Air passengers": 1, "Economic activity": 2, "Unemployment": 2, "Dollar": 0}
@@ -109,13 +109,8 @@ def variables() -> dict[str, np.ndarray]:
 
 def model_totals(horizon: int) -> pl.DataFrame:
     """The model's out-of-sample totals, from the first corrected year."""
-    panel = monthly_panel(horizon).filter(pl.col("y").is_not_null())
-    parts = []
-    for year in range(FIRST_CORRECTED, TEST_YEARS.stop):
-        test = panel.filter(pl.col("year") == year)
-        predicted = fit_predict(panel.filter(pl.col("year") < year), test)
-        parts.append(test.select("year", "t", "y").with_columns(model=pl.Series(predicted)))
-    return pl.concat(parts).group_by("year", "t").agg(pl.sum("y", "model")).sort("t")
+    years = range(FIRST_CORRECTED, TEST_YEARS.stop)
+    return chamber_totals(backtest(horizon, years), horizon, "model").select("year", "t", "y", "model")
 
 
 def corrected(totals: pl.DataFrame, outside: list[np.ndarray], horizon: int, penalty: float = 5.0) -> np.ndarray:

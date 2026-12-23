@@ -1,17 +1,17 @@
 horizon,variable,error,error_knowing_future
-1,None (the model),6.99,
-1,Events,6.92,6.67
-1,Votes,6.93,6.4
-1,Air passengers,6.58,6.49
-1,Economic activity,6.8,6.85
-1,Unemployment,7.04,7.18
-1,Dollar,6.61,6.6
-1,All six,6.87,6.95
-3,None (the model),8.55,
-3,Events,8.66,8.13
-3,Votes,8.62,7.75
-3,Air passengers,8.59,8.59
-3,Economic activity,8.51,8.39
-3,Unemployment,8.51,8.6
-3,Dollar,8.3,8.11
-3,All six,9.01,8.97
+1,None (the model),7.03,
+1,Events,6.93,6.71
+1,Votes,6.94,6.45
+1,Air passengers,6.58,6.52
+1,Economic activity,6.78,6.85
+1,Unemployment,7.03,7.17
+1,Dollar,6.63,6.63
+1,All six,6.9,6.95
+3,None (the model),8.68,
+3,Events,8.84,8.22
+3,Votes,8.79,7.93
+3,Air passengers,8.67,8.77
+3,Economic activity,8.63,8.53
+3,Unemployment,8.62,8.65
+3,Dollar,8.49,8.2
+3,All six,9.01,9.0

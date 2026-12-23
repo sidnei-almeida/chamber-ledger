@@ -27,7 +27,7 @@ Every month, Brazil's 513 federal deputies are refunded for flights, fuel, offic
 
 | R$ 3.7 billion | 17 years | 7.0% | 99.4% |
 |:---:|:---:|:---:|:---:|
-| spent since 2009 | of monthly history | error when forecasting the next month, against 13.9% for repeating the last one | of the yearly ceiling used by the typical deputy in 2025 |
+| spent since 2009 | of monthly history | error when forecasting the next month, against 13.0% for repeating the last one | of the yearly ceiling used by the typical deputy in 2025 |
 
 <a href="https://chamber-ledger.vercel.app"><img src="docs/overview.png" alt="The dashboard: total spending since 2009, the share of each category, and the forecast for the next months" width="100%"></a>
 
@@ -35,21 +35,21 @@ Every month, Brazil's 513 federal deputies are refunded for flights, fuel, offic
 
 - **Elections empty the publicity budget.** Candidates cannot spend the allowance on publicity in the 120 days before the vote. It falls by more than 95% in every general election since 2010, and total spending falls by a third to a half.
 - **December is a deadline.** Unspent money is lost on 31 December. Deputies who reach it with one to three months of ceiling left spend about twice as much that month as those with almost nothing left.
-- **The pandemic cut spending by about 20%.** From March to December 2020, deputies spent some R$ 36 million less than a model that knew nothing after February expected. In ordinary years the same method misses by up to about 10%.
+- **The pandemic cut spending by about 22%.** From March to December 2020, deputies spent some R$ 40 million less than a model that knew nothing after February expected. In ordinary years the same method misses by up to about 10%.
 
 <img src="docs/publicity.webp" alt="In general election years, publicity falls to almost zero from July to September, while everything else falls much less" width="100%">
 
 ## Forecast
 
-One gradient boosting model per horizon predicts each deputy's month, and the Chamber's total is the sum. Each year from 2019 to 2026 is predicted by models trained **only on earlier years**.
+One gradient boosting model per horizon predicts each deputy's month. The Chamber's total is the sum, plus an estimate for deputies who are not in office yet. Each year from 2019 to 2026 is predicted by models trained **only on earlier years**.
 
 | Error of the monthly total (WAPE) | Next month | Two months ahead | Three months ahead |
 |:--|:--:|:--:|:--:|
-| Repeat the last known month | 13.9% | 20.0% | 24.5% |
-| Transformer | 9.0% | 9.4% | 10.3% |
-| GRU | 8.1% | 8.7% | 9.5% |
+| Repeat the last known month | 13.0% | 18.5% | 21.7% |
+| Transformer | 9.1% | 9.5% | 10.2% |
+| GRU | 8.2% | 8.8% | 9.5% |
 | Gradient boosting | 8.0% | 9.3% | 9.6% |
-| **Gradient boosting + spending ceiling** | **7.0%** | **8.0%** | **8.5%** |
+| **Gradient boosting + spending ceiling** | **7.0%** | **8.2%** | **8.7%** |
 
 <img src="docs/forecast.webp" alt="Actual and predicted monthly totals from 2019 to 2026. The two lines are close, except in 2020" width="100%">
 
@@ -58,6 +58,7 @@ One gradient boosting model per horizon predicts each deputy's month, and the Ch
 | Experiment | Result | Decision |
 |:--|:--|:--|
 | The state's ceiling and the money each deputy has left | Next-month error from 8.0% to 7.0%, and in December from 16% to 9% | Kept |
+| An estimate for deputies with no history yet | In the first months of a new term, the error falls from 31–40% to 7–8% | Kept |
 | Transformer and GRU, trained on five years of history | The GRU ties with trees that have the same information; the Transformer is no better | Dropped: a GPU and 25 minutes of training for no clear gain |
 | Votes, events, flights, economy, unemployment and the dollar | At best 0.4 points, and no gain clearly above chance | Dropped |
 
@@ -68,6 +69,7 @@ One gradient boosting model per horizon predicts each deputy's month, and the Ch
 - In 2020, the first year of the pandemic, the model loses to repeating the last month. A new kind of crisis would surprise it again.
 - It is good for the total, not for one person: by deputy, the next-month error is 28%.
 - The ceiling's gain falls just short of 95% confidence. It stays because it appears where the rule says it should, in December.
+- Only two new terms, 2019 and 2023, fall in the test years, so the estimate for new deputies is barely tested.
 - The 80% range shown on the dashboard held about 75% of the months in a fair test.
 - The test assumes that the last known month is complete. Late invoices will make real errors larger.
 - Amounts are nominal, not adjusted for inflation.
@@ -91,17 +93,22 @@ All of them are saved with their results, so they can be read here on GitHub.
 
 ```mermaid
 flowchart LR
-    A[Chamber of Deputies<br>yearly CSV files] --> B[clean.py<br>fix signs, remove personal ids,<br>validate]
+    A[Chamber of Deputies<br>yearly CSV files] -->|every morning| B[clean.py<br>fix signs, remove personal ids,<br>validate]
     B --> C[(Parquet<br>5.3M rows)]
     C --> D[forecast.py<br>3 models, tested<br>year by year]
-    C --> E[load.py<br>only what changed]
-    E --> F[(Postgres<br>on Neon)]
     C --> G[export.py]
     D --> G
-    G --> H[Next.js dashboard]
+    C --> E[load.py<br>only what changed]
+    G --> E
+    E --> F[(Postgres<br>on Neon)]
+    F --> H[Next.js dashboard]
     F --> I[Question agent]
     I --> H
 ```
+
+### Fresh every morning
+
+The Chamber updates its files daily, old years included. A [scheduled job](.github/workflows/update-data.yml) downloads them, cleans and validates them, trains the forecast again and loads the database in a single transaction. The dashboard reads from the database and renews itself every hour, with no new deploy. If a step fails, the last good data stays online.
 
 ### Data that stops when it is wrong
 
@@ -136,6 +143,8 @@ uv run pytest
 
 cd web && npm install && npm run dev # http://localhost:3000
 ```
+
+Without a database, the dashboard shows the files that `pipeline.export` wrote on your computer.
 
 <details>
 <summary><b>Notebooks, experiments, database and agent</b></summary>
