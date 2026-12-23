@@ -6,7 +6,9 @@ import { useMemo, useState } from "react";
 import states from "@/data/states.json";
 import { median, MIN_MONTHS, STATES, type Deputy } from "@/lib/data";
 import { useSettings } from "@/lib/settings";
-import { Key, Panel, Segmented, Tooltip, useWidth } from "./ui";
+import { useEntrance } from "./motion";
+import { Segmented } from "./controls";
+import { Key, Panel, Tooltip, useScale, useSize } from "./ui";
 
 export type Ranked = Deputy & { avg: number; gap: number };
 
@@ -42,7 +44,7 @@ export function DeputySwarm({ list, uf, party, onOpen }: {
   list: Ranked[]; uf: string; party: string; onOpen: (id: number) => void;
 }) {
   const { t, compact, money, percent } = useSettings();
-  const [ref, width] = useWidth<HTMLDivElement>(1100);
+  const [ref, width, room] = useSize<HTMLDivElement>([700, 500]);
   const [metric, setMetric] = useState<Metric>("gap");
   const [active, setActive] = useState<number | null>(null);
 
@@ -50,22 +52,24 @@ export function DeputySwarm({ list, uf, party, onOpen }: {
     const values = list.map((d) => d[metric]);
     const x = scaleLinear([Math.min(...values), Math.max(...values)], [26, width - 26]).nice();
     // In some years nearly everyone spends the same, so the dots shrink to keep the chart on one screen.
-    let radius = width < 600 ? 3.5 : 5.5;
+    let radius = 12;
     let dots, reach;
     do {
       radius -= 0.5;
       dots = swarm(list, (d) => x(d[metric]), radius);
-      reach = Math.max(40, ...dots.map((p) => Math.abs(p.y))) + radius + 6;
-    } while (reach > 230 && radius > 2);
-    return { dots, x, height: reach * 2 + 50, middle: reach + 22, radius };
-  }, [list, metric, width]);
+      reach = Math.max(20, ...dots.map((p) => Math.abs(p.y))) + radius + 6;
+    } while (reach > room / 2 - 25 && radius > 1.5);
+    return { dots, x, height: room, middle: (room - 2) / 2, radius };
+  }, [list, metric, width, room]);
+
+  const left = useEntrance(400, 350, "linear") > 0;
 
   const matches = (d: Ranked) => (!uf || d.uf === uf) && (!party || d.p === party);
   const filtering = Boolean(uf || party);
   const shown = active === null ? null : dots[active];
   const center = metric === "gap" ? 0 : median(list.map((d) => d.avg));
   const format = (v: number) => (metric === "gap" ? percent(v, true) : compact(v));
-  const top = list.filter(matches).sort((a, b) => b[metric] - a[metric]).slice(0, 6);
+  const ranking = list.filter(matches).sort((a, b) => b[metric] - a[metric]);
 
   const nearest = (e: React.PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -94,62 +98,72 @@ export function DeputySwarm({ list, uf, party, onOpen }: {
       table={{
         head: [t("Deputado", "Deputy"), t("Média por mês", "Monthly average"), t("Contra o estado", "Against the state")],
         rows: list.filter(matches).sort((a, b) => b[metric] - a[metric]).map((d) => [`${d.n} (${d.p}-${d.uf})`, money(d.avg), percent(d.gap, true)]),
+        values: ranking.map((d) => d[metric]),
       }}
     >
       {filtering && (
         <div className="mb-2 flex flex-wrap gap-x-5 gap-y-1.5">
           <Key color="var(--color-accent)" shape="dot">{[party, uf && STATES[uf]].filter(Boolean).join(" · ")}</Key>
-          <Key color="#d3dad5" shape="dot">{t("Demais deputados", "Other deputies")}</Key>
+          <Key color="var(--color-faint)" shape="dot">{t("Demais deputados", "Other deputies")}</Key>
         </div>
       )}
-      <div ref={ref} className="relative">
+      <div className="flex min-h-0 flex-1 gap-6 max-lg:flex-col">
+      <div ref={ref} className="relative min-h-[320px] min-w-0 flex-1">
         <svg
-          width={width} height={height} role="img" className={`block touch-pan-y ${shown ? "cursor-pointer" : ""}`}
+          width={width} height={height} role="img" className={`absolute inset-0 block touch-pan-y ${shown ? "cursor-pointer" : ""}`}
           aria-label={t("Distribuição dos deputados por gasto. A tabela traz todos os nomes.", "Deputies by spending. The table view lists every name.")}
           onPointerMove={(e) => setActive(nearest(e))} onPointerLeave={() => setActive(null)}
           onClick={(e) => { const hit = nearest(e as React.PointerEvent<SVGSVGElement>); if (hit !== null) onOpen(dots[hit].d.id); }}
         >
-          {x.ticks(width < 600 ? 4 : 8).map((tick) => (
+          {x.ticks(width < 600 ? 5 : 8).map((tick) => (
             <g key={tick}>
               <line x1={x(tick)} x2={x(tick)} y1={20} y2={height - 24} stroke="var(--color-grid)" />
-              <text x={x(tick)} y={height - 6} textAnchor="middle" className="fill-muted text-[12px]">{format(tick)}</text>
+              <text x={x(tick)} y={height - 6} textAnchor="middle" className="fill-muted text-[length:calc(12*var(--u))]">{format(tick)}</text>
             </g>
           ))}
           {dots.map(({ d, x: cx, y }) => (
-            <circle key={d.id} cx={cx} cy={middle + y} r={radius} fill={!filtering ? "#62a582" : matches(d) ? "var(--color-accent)" : "#d3dad5"} />
+// Everyone starts at the median and travels to their own place, the furthest arriving last.
+            <circle
+              key={d.id} r={radius} className="transition-[transform,fill] duration-[1100ms,400ms] ease-[cubic-bezier(0.25,0.9,0.25,1)]"
+              fill={!filtering ? "var(--color-accent)" : matches(d) ? "var(--color-light)" : "var(--color-faint)"}
+              style={{ transform: left ? `translate(${cx}px, ${middle + y}px)` : `translate(${x(center)}px, ${middle}px)`, transitionDelay: `${Math.round(Math.abs(cx - x(center)) * 1.1)}ms, 0ms` }}
+            />
           ))}
           <line x1={x(center)} x2={x(center)} y1={20} y2={height - 24} stroke="var(--color-muted)" strokeWidth={1.5} strokeDasharray="6 4" />
-          <text x={x(center)} y={13} textAnchor="middle" className="fill-ink text-[12px] font-medium">
+          <text x={x(center)} y={13} textAnchor="middle" className="fill-ink text-[length:calc(12*var(--u))] font-medium">
             {metric === "gap" ? t("Mediana do estado", "State median") : `${t("Mediana", "Median")}: ${compact(center)}`}
           </text>
           {shown && <circle cx={shown.x} cy={middle + shown.y} r={radius + 3} fill="var(--color-accent)" stroke="var(--color-ink)" strokeWidth={2} />}
         </svg>
         {shown && (
-          <Tooltip x={shown.x} y={middle + shown.y} width={width}>
-            <strong className="block font-semibold">{shown.d.n}</strong>
-            <span className="block text-muted">{shown.d.p}-{shown.d.uf}</span>
-            <span className="block">{money(shown.d.avg)} {t("por mês", "a month")}</span>
-            <span className="block text-muted">{percent(shown.d.gap, true)} {t("contra o estado", "against the state")}</span>
-          </Tooltip>
+          <Tooltip
+            x={shown.x} y={middle + shown.y} width={width} lead={<Photo key={shown.d.id} deputy={shown.d} size={46} />}
+            title={`${shown.d.n} · ${shown.d.p}-${shown.d.uf}`} figure={money(shown.d.avg)} unit={t("por mês", "a month")}
+            details={[{ name: t("Contra a mediana do estado", "Against the state median"), value: percent(shown.d.gap, true) }]}
+          />
         )}
       </div>
-      <h4 className="mt-6 mb-3 text-[13px] font-medium text-muted">
-        {metric === "gap" ? t("Mais acima da mediana do próprio estado", "Furthest above their state's median") : t("Maiores médias mensais", "Highest monthly averages")}
-      </h4>
-      <ol className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-        {top.map((d) => (
-          <li key={d.id}>
-            <button type="button" onClick={() => onOpen(d.id)} className="group flex w-full items-center gap-3 border-t border-line py-2.5 text-left">
-              <Photo deputy={d} size={36} />
+      <div className="flex min-h-0 flex-col lg:w-[calc(290*var(--u))]">
+      <h3 className="mb-2 text-[length:calc(13*var(--u))] font-medium text-muted">
+        {ranking.length} {ranking.length === 1 ? t("deputado", "deputy") : t("deputados", "deputies")}, {metric === "gap" ? t("do mais acima ao mais abaixo da mediana", "from furthest above to furthest below the median") : t("da maior à menor média mensal", "from highest to lowest monthly average")}
+      </h3>
+      <ol key={`${uf}-${party}-${metric}`} className="min-h-0 flex-1 overflow-y-auto pr-2 max-lg:max-h-[460px]">
+        {ranking.map((d, i) => (
+          <li key={d.id} style={{ animationDelay: `${Math.min(i, 18) * 40}ms` }} className="rise [contain-intrinsic-size:auto_62px] [content-visibility:auto]">
+            <button type="button" onClick={() => onOpen(d.id)} className="group flex w-full items-center gap-2.5 border-t border-line py-2 text-left">
+              <span className="w-6 shrink-0 text-right text-[length:calc(12*var(--u))] text-muted">{i + 1}</span>
+              <Photo deputy={d} size={32} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-medium group-hover:underline">{d.n}</span>
-                <span className="text-[12px] text-muted">{d.p}-{d.uf}</span>
+                <span className="block truncate text-[length:calc(14*var(--u))] font-medium group-hover:underline">{d.n}</span>
+                <span className="text-[length:calc(12*var(--u))] text-muted">{d.p}-{d.uf}</span>
               </span>
-              <span className="text-[14px] font-medium">{format(d[metric])}</span>
+              <span className="text-[length:calc(14*var(--u))] font-medium">{format(d[metric])}</span>
             </button>
           </li>
         ))}
       </ol>
+      </div>
+      </div>
     </Panel>
   );
 }
@@ -158,7 +172,7 @@ export function Photo({ deputy, size }: { deputy: Deputy; size: number }) {
   const [failed, setFailed] = useState(false);
   const initials = deputy.n.split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w[0]).join("");
   return (
-    <span className="relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-band text-[12px] font-medium text-muted" style={{ width: size, height: size }}>
+    <span className="relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-band text-[length:calc(12*var(--u))] font-medium text-muted" style={{ width: size, height: size }}>
       {failed ? initials : (
         // eslint-disable-next-line @next/next/no-img-element -- small official photos, served by the Chamber
         <img
@@ -170,61 +184,109 @@ export function Photo({ deputy, size }: { deputy: Deputy; size: number }) {
   );
 }
 
-const MAP_RAMP = ["#cfe3d7", "#9cc7af", "#62a582", "#2f855c", "#0a5236"];
+/** Bronze to gold. Each step holds about the same number of states; the ruler shows the real distances. */
+const MAP_RAMP = ["#35270f", "#5a4015", "#84601b", "#b17f22", "#e0a63f"];
 
+/** The country as a lit slab. A state rises when it is looked at or selected. */
 export function StateMap({ list, uf, onSelect }: { list: Ranked[]; uf: string; onSelect: (uf: string) => void }) {
   const { t, compact, money } = useSettings();
-  const [ref, width] = useWidth<HTMLDivElement>(480);
+  const [ref, width, height] = useSize<HTMLDivElement>([480, 480]);
+  const k = useScale();
   const [active, setActive] = useState<string | null>(null);
-  const height = Math.min(520, width);
+  const depth = 15 * k, lift = 13 * k;
   const shapes = useMemo(() => {
     const collection = states as unknown as GeoPermissibleObjects & { features: (GeoPermissibleObjects & { properties: { uf: string } })[] };
-    const path = geoPath(geoIdentity().reflectY(true).fitSize([width, height], collection));
-    return collection.features.map((f) => ({ uf: f.properties.uf, d: path(f)!, center: path.centroid(f) }));
-  }, [width, height]);
+    const path = geoPath(geoIdentity().reflectY(true).fitExtent([[4, lift + 4], [width - 4, height - depth - 8]], collection));
+    return collection.features.map((f) => ({ uf: f.properties.uf, d: path(f)!, center: path.centroid(f), area: path.area(f) }));
+  }, [width, height, depth, lift]);
 
   const groups = Map.groupBy(list, (d) => d.uf!);
-  const values = new Map([...groups].map(([key, deputies]) => [key, median(deputies.map((d) => d.avg))]));
-  const all = [...values.values()];
-  const low = Math.min(...all), high = Math.max(...all);
-  const color = (value: number) => MAP_RAMP[Math.min(4, Math.floor((5 * (value - low)) / (high - low || 1)))];
-  const shown = shapes.find((s) => s.uf === active);
-  const order = [...shapes].sort((a, b) => Number(a.uf === uf) - Number(b.uf === uf));
+  const ordered = [...groups].map(([key, deputies]) => ({ key, value: median(deputies.map((d) => d.avg)), count: deputies.length })).sort((a, b) => a.value - b.value);
+  const place = new Map(ordered.map((s, i) => [s.key, i]));
+  const level = (key: string) => Math.min(4, Math.floor((5 * place.get(key)!) / ordered.length));
+  const lowest = ordered[0], highest = ordered[ordered.length - 1];
+  // The slab grows out of the dark and the states light up, from the lowest spending to the highest.
+  const risen = useEntrance(1300, 200), lit = useEntrance(1700, 500, "linear") * ordered.length;
+  const color = (key: string) => (place.has(key) && place.get(key)! < lit ? MAP_RAMP[level(key)] : "#14171a");
+  const focus = active ?? (uf || null);
+  const shown = ordered.find((s) => s.key === focus);
+  const raised = shapes.filter((s) => s.uf === uf || s.uf === active);
+  const at = (value: number) => (100 * (value - lowest.value)) / (highest.value - lowest.value || 1);
+  const layers = Array.from({ length: Math.round(depth / 1.5) }, (_, i, all = Math.round(depth / 1.5)) => ((all - i) / all) * depth * risen);
 
   return (
     <Panel
       title={t("Quanto gasta um deputado típico, por estado", "What a typical deputy spends, by state")}
-      note={t("Mediana da média mensal. Clique em um estado para destacá-lo nos deputados abaixo.", "Median of the monthly averages. Click a state to highlight it among the deputies below.")}
+      note={t("Mediana da média mensal. Clique em um estado para destacar os deputados dele.", "Median of the monthly averages. Click a state to highlight its deputies.")}
       table={{
         head: [t("Estado", "State"), t("Mediana por mês", "Monthly median"), t("Deputados", "Deputies")],
-        rows: [...values].sort((a, b) => b[1] - a[1]).map(([key, value]) => [STATES[key], money(value), groups.get(key)!.length]),
+        rows: [...ordered].reverse().map((s) => [STATES[s.key], money(s.value), s.count]),
+        values: [...ordered].reverse().map((s) => s.value),
       }}
     >
-      <div ref={ref} className="relative">
-        <svg width={width} height={height} className="block" role="group" aria-label={t("Mapa do Brasil", "Map of Brazil")} onPointerLeave={() => setActive(null)}>
-          {order.map((s) => (
+      <p className="mt-1 flex items-baseline gap-3" aria-live="polite">
+        <strong className="font-display text-[length:calc(46*var(--u))] leading-none font-medium whitespace-nowrap">{compact(shown?.value ?? median(list.map((d) => d.avg)))}</strong>
+        <span className="text-[length:calc(13*var(--u))] leading-snug text-muted">
+          <span className="block font-medium text-ink">{shown ? STATES[shown.key] : t("Brasil", "Brazil")}</span>
+          {t("por mês", "a month")} · {shown?.count ?? list.length} {(shown?.count ?? list.length) === 1 ? t("deputado", "deputy") : t("deputados", "deputies")}
+        </span>
+      </p>
+      <div ref={ref} className="relative min-h-[320px] flex-1">
+        <svg width={width} height={height} className="absolute inset-0 block overflow-visible" role="group" aria-label={t("Mapa do Brasil", "Map of Brazil")} onPointerLeave={() => setActive(null)}>
+          <defs>
+            <linearGradient id="map-sheen" gradientUnits="userSpaceOnUse" x1={width * 0.2} y1={0} x2={width * 0.75} y2={height}>
+              <stop offset="0" stopColor="#fff3d6" stopOpacity={0.2} /><stop offset="0.45" stopColor="#fff3d6" stopOpacity={0.03} /><stop offset="1" stopColor="#050607" stopOpacity={0.4} />
+            </linearGradient>
+            <filter id="map-shadow" x="-40%" y="-40%" width="180%" height="200%"><feDropShadow dx="0" dy={9 * k} stdDeviation={7 * k} floodColor="#000" floodOpacity="0.75" /></filter>
+            <g id="map-slab">{shapes.map((s) => <path key={s.uf} d={s.d} />)}</g>
+          </defs>
+          <g pointerEvents="none">
+            {layers.map((dy, i) => <use key={i} href="#map-slab" y={dy} fill={i === 0 ? "#000" : "#1b1409"} stroke={i === 0 ? "#000" : "#1b1409"} strokeWidth={1} />)}
+            <use href="#map-slab" y={1.2} fill="none" stroke="#8a662a" strokeWidth={1} opacity={risen * 0.8} />
+          </g>
+          {shapes.map((s) => (
             <path
-              key={s.uf} d={s.d} fill={values.has(s.uf) ? color(values.get(s.uf)!) : "#eee"} strokeLinejoin="round"
-              stroke={s.uf === uf ? "var(--color-ink)" : "white"} strokeWidth={s.uf === uf ? 2.5 : 1.5}
-              role="button" tabIndex={0} aria-pressed={s.uf === uf} aria-label={`${STATES[s.uf]}: ${money(values.get(s.uf) ?? 0)}`}
-              className="cursor-pointer outline-none hover:brightness-90 focus-visible:stroke-ink"
+              key={s.uf} d={s.d} fill={color(s.uf)} stroke="#0c0e10" strokeWidth={1} strokeLinejoin="round"
+              role="button" tabIndex={0} aria-pressed={s.uf === uf} aria-label={`${STATES[s.uf]}: ${money(ordered[place.get(s.uf) ?? -1]?.value ?? 0)}`}
+              className="cursor-pointer outline-none transition-[fill] duration-700"
               onPointerEnter={() => setActive(s.uf)} onFocus={() => setActive(s.uf)} onBlur={() => setActive(null)}
               onClick={() => onSelect(s.uf === uf ? "" : s.uf)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(s.uf === uf ? "" : s.uf); } }}
             />
           ))}
+          <use href="#map-slab" fill="url(#map-sheen)" pointerEvents="none" />
+          {shapes.filter((s) => s.area > 900 * k * k && !raised.includes(s)).map((s) => (
+            <text
+              key={s.uf} x={s.center[0]} y={s.center[1] + 4 * k} textAnchor="middle" pointerEvents="none" opacity={place.get(s.uf)! < lit ? 1 : 0}
+              className="text-[length:calc(11*var(--u))] font-semibold transition-opacity duration-700" fill={place.has(s.uf) && level(s.uf) > 2 ? "#1a1206" : "#e9dcc0"}
+            >{s.uf}</text>
+          ))}
+          {raised.map((s) => (
+            <g key={s.uf} pointerEvents="none" filter="url(#map-shadow)">
+              {Array.from({ length: 7 }, (_, i) => <path key={i} d={s.d} transform={`translate(0 ${-(lift * i) / 7})`} fill="#4a3412" stroke="#4a3412" />)}
+              <path d={s.d} transform={`translate(0 ${-lift})`} fill={s.uf === active || !active ? "#ffd68a" : color(s.uf)} stroke="#fff3d6" strokeWidth={1.25} strokeLinejoin="round" className="map-lift" />
+              <text x={s.center[0]} y={s.center[1] + 4 * k - lift} textAnchor="middle" fill={s.uf === active || !active || level(s.uf) > 2 ? "#1a1206" : "#e9dcc0"} className="text-[length:calc(11*var(--u))] font-semibold">{s.uf}</text>
+            </g>
+          ))}
         </svg>
-        {shown && (
-          <Tooltip x={shown.center[0]} y={shown.center[1]} width={width}>
-            <strong className="block text-[15px] font-semibold">{money(values.get(shown.uf) ?? 0)}</strong>
-            <span className="text-muted">{STATES[shown.uf]} · {groups.get(shown.uf)?.length ?? 0} {t("deputados", "deputies")}</span>
-          </Tooltip>
-        )}
       </div>
-      <div className="mt-auto flex items-center gap-2 pt-4 text-[13px] text-muted">
-        {compact(low)}
-        <span className="flex gap-[2px]">{MAP_RAMP.map((c) => <span key={c} className="h-2.5 w-7 rounded-[2px]" style={{ background: c }} />)}</span>
-        {compact(high)} {t("por mês", "a month")}
+      <div className="pt-2 text-[length:calc(12*var(--u))] text-muted">
+        <div className="relative mx-1 h-[calc(26*var(--u))]" aria-hidden>
+          <span className="absolute inset-x-0 bottom-0 h-px bg-line" />
+          {ordered.map((s) => {
+            const on = s.key === focus;
+            return (
+              <span
+                key={s.key} data-hint={`${STATES[s.key]}|${money(s.value)}`} onPointerEnter={() => setActive(s.key)} onPointerLeave={() => setActive(null)}
+                className="absolute bottom-0 flex h-full w-[7px] -translate-x-1/2 items-end justify-center transition-[left] duration-1000 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+                style={{ left: `${lit > 0 ? at(s.value) : 0}%`, zIndex: on ? 1 : 0 }}
+              >
+                <i className="w-[3px] rounded-t-full transition-[height,background] duration-300" style={{ height: on ? "100%" : "52%", background: on ? "#fff3d6" : MAP_RAMP[Math.max(1, level(s.key))] }} />
+              </span>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 flex justify-between gap-4"><span>{STATES[lowest.key]}, {compact(lowest.value)}</span><span className="text-right">{STATES[highest.key]}, {compact(highest.value)}</span></p>
       </div>
     </Panel>
   );

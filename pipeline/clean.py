@@ -23,7 +23,9 @@ YEARS = range(2009, 2027)
 POSITIVE_IN_SOURCE = r"^(PASSAGEM AÉREA - (SIGEPA|RPA|MISSÃO OFICIAL)|COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA)"
 
 # Sole traders often have their owner's CPF, a personal id, in the business name.
-CPF = r"\b\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}\b"
+# Many are glued to the name, miss a digit or are padded with zeros, so any run of 9 to 13
+# digits goes. Company numbers have 14 and stay.
+CPF = r"(^|\D)(?:\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}|\d{9,13}|000\d{11})(\D|$)"
 
 
 def download(year: int) -> Path:
@@ -48,7 +50,8 @@ def _text(column: str) -> pl.Expr:
 
 def _without_cpf(column: str) -> pl.Expr:
     value = pl.col(column).str.strip_chars()
-    cleaned = value.str.replace_all(CPF, "").str.strip_chars(" -–/.,:()")
+    # Twice: a match takes the character after it, which a second CPF right there also needs.
+    cleaned = value.str.replace_all(CPF, "${1}${2}").str.replace_all(CPF, "${1}${2}").str.strip_chars(" -–/.,:()")
     value = pl.when(value.str.contains(CPF)).then(cleaned).otherwise(value)
     return pl.when(value != "").then(value)
 

@@ -4,6 +4,7 @@ Usage: uv run python -m pipeline.export
 """
 
 import json
+import re
 import urllib.request
 from collections import defaultdict
 from datetime import date
@@ -16,12 +17,17 @@ from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, forecast_total,
 from pipeline.pandemic import summary as pandemic_summary
 
 OUT = ROOT / "web" / "public" / "data"
-DETAIL_YEARS = range(2023, 2027)
+# 2009 is left out: deputies only started to use the allowance as we know it during that year.
+DETAIL_YEARS = range(2010, 2027)
+# First year of each presidential term with complete data.
+TERMS = (2011, 2015, 2019, 2023)
 IPCA_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=01/01/2009"
 
 CATEGORIES = {
     "DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR": ("publicity", "Divulgação do mandato", "Publicity"),
     "LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES": ("cars", "Aluguel de veículos", "Vehicle rental"),
+    # Until 2013 vehicles shared this category with boats.
+    "LOCAÇÃO DE VEÍCULOS AUTOMOTORES OU FRETAMENTO DE EMBARCAÇÕES": ("cars", "Aluguel de veículos", "Vehicle rental"),
     "MANUTENÇÃO DE ESCRITÓRIO DE APOIO À ATIVIDADE PARLAMENTAR": ("office", "Escritório de apoio", "Local office"),
     "COMBUSTÍVEIS E LUBRIFICANTES": ("fuel", "Combustível", "Fuel"),
     "HOSPEDAGEM ,EXCETO DO PARLAMENTAR NO DISTRITO FEDERAL": ("hotels", "Hospedagem", "Hotels"),
@@ -29,6 +35,8 @@ CATEGORIES = {
     "LOCAÇÃO OU FRETAMENTO DE AERONAVES": ("aircraft", "Fretamento de aeronaves", "Aircraft charter"),
     "SERVIÇO DE SEGURANÇA PRESTADO POR EMPRESA ESPECIALIZADA": ("security", "Segurança", "Security"),
     "FORNECIMENTO DE ALIMENTAÇÃO DO PARLAMENTAR": ("meals", "Alimentação", "Meals"),
+    "CONSULTORIAS, PESQUISAS E TRABALHOS TÉCNICOS": ("consulting", "Consultorias", "Consulting"),
+    "SERVIÇOS POSTAIS": ("postage", "Correios", "Postage"),
 }
 AIR = ("air", "Passagens aéreas", "Air tickets")
 OTHER = ("other", "Outras", "Other")
@@ -53,6 +61,15 @@ def price_factors() -> pl.DataFrame:
     )
 
 
+def proper(name: str) -> str:
+    """Older files have names in capitals."""
+    if not name.isupper():
+        return "JHC" if name == "Jhc" else name
+    small = {"da", "das", "de", "do", "dos", "e"}
+    words = [w if i and w in small else re.sub(r"[^\W\d_]+", lambda part: part[0].capitalize(), w) for i, w in enumerate(name.lower().split())]
+    return " ".join(w.upper() if w == "Acm" else w for w in words)
+
+
 def load() -> pl.DataFrame:
     def label(position: int) -> pl.Expr:
         return (
@@ -64,7 +81,11 @@ def load() -> pl.DataFrame:
 
     return (
         pl.read_parquet(CLEAN / "*.parquet")
-        .with_columns(t=pl.col("year").cast(pl.Int32) * 12 + pl.col("month") - 1, cat=label(0))
+        .with_columns(
+            t=pl.col("year").cast(pl.Int32) * 12 + pl.col("month") - 1, cat=label(0),
+            # The source marks a party that changed its name with asterisks.
+            party=pl.col("party").str.strip_chars("*"),
+        )
         .join(price_factors(), on="t", how="left")
         .with_columns(real=pl.col("amount") * pl.col("factor"))
     )
@@ -105,13 +126,24 @@ def deputies(data: pl.DataFrame) -> dict[str, list[dict]]:
         )
         .join(months, on=["deputy_id", "year"])
         .rename({"deputy_id": "id"})
+        .with_columns(pl.col("n").map_elements(proper, return_dtype=pl.String))
         .sort("v", descending=True)
     )
     return {str(y): table.filter(pl.col("year") == y).drop("year").to_dicts() for y in DETAIL_YEARS}
 
 
+def terms(data: pl.DataFrame) -> dict[str, dict[str, list[int]]]:
+    """Spending per category in each month of a presidential term, at today's prices."""
+    result: dict = {str(first): defaultdict(lambda: [0] * 48) for first in TERMS}
+    rows = data.filter((pl.col("year") >= TERMS[0]) & (pl.col("t") <= LAST_COMPLETE))
+    for row in rows.group_by("cat", "t").agg(pl.sum("real")).sort("cat", "t").to_dicts():
+        position = row["t"] - TERMS[0] * 12
+        result[str(TERMS[position // 48])][row["cat"]][position % 48] = round(row["real"])
+    return result
+
+
 def state_medians(data: pl.DataFrame) -> dict[str, dict[str, list]]:
-    """Median spending per state and month among deputies who spent that month."""
+    """Median spending per year, state and month, among deputies who spent that month."""
     medians = (
         data.filter(pl.col("is_person"))
         .group_by("state", "year", "month", "deputy_id").agg(pl.sum("amount"))
@@ -120,7 +152,7 @@ def state_medians(data: pl.DataFrame) -> dict[str, dict[str, list]]:
     )
     result: dict = defaultdict(lambda: defaultdict(lambda: [None] * 12))
     for row in medians.drop_nulls("state").to_dicts():
-        result[row["state"]][str(row["year"])][row["month"] - 1] = row["amount"]
+        result[str(row["year"])][row["state"]][row["month"] - 1] = row["amount"]
     return result
 
 
@@ -194,6 +226,9 @@ def main() -> None:
     data = load()
     recent = data.filter(pl.col("year").is_in(list(DETAIL_YEARS)))
     future, accuracy = forecasts(data)
+    people, medians = deputies(recent), state_medians(recent)
+    for year, list_ in people.items():
+        write(f"years/{year}.json", {"deputies": list_, "stateMedians": medians[year]})
     write("overview.json", {
         "generated": date.today().isoformat(),
         "lastComplete": [LAST_COMPLETE // 12, LAST_COMPLETE % 12 + 1],
@@ -204,8 +239,10 @@ def main() -> None:
         "pandemic": pandemic_summary(),
         "ceiling": ceiling_summary(LAST_COMPLETE // 12 - 1),
         "categories": categories(recent),
-        "deputies": deputies(recent),
-        "stateMedians": state_medians(recent),
+        "terms": terms(data),
+        # The other years are loaded when the reader picks one.
+        "deputies": {year: people[year] for year in list(people)[-2:]},
+        "stateMedians": {year: medians[year] for year in list(people)[-2:]},
         "linked": {
             str(row["year"]): round(row["linked"], 3)
             for row in recent.group_by("year").agg(linked=pl.col("document_url").is_not_null().mean()).to_dicts()

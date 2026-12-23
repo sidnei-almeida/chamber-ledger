@@ -40,6 +40,8 @@ def test_load_stops_if_the_source_flips_its_signs():
 
 
 def test_personal_ids_are_removed_from_supplier_names():
-    names = ["JOAO DA SILVA 12345678901", "123.456.789-01 - MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A."]
+    names = ["JOAO DA SILVA 12345678901", "123.456.789-01 - MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A.",
+             "JOSE LIMA12345678901", "ANA REIS 012345678901", "RUI 00012345678901", "LIA 12345678901/98765432100 11122233344", "BAR LTDA:12345678000199"]
     data = clean(frame(*({"txtFornecedor": n} for n in names)))
-    assert data["supplier"].to_list() == ["JOAO DA SILVA", "MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A."]
+    assert data["supplier"].to_list() == ["JOAO DA SILVA", "MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A.",
+                                          "JOSE LIMA", "ANA REIS", "RUI", "LIA", "BAR LTDA:12345678000199"]

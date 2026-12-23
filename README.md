@@ -3,8 +3,11 @@
 Where Brazil's federal deputies spend their public expense allowance, which expenses
 look unusual, and what to expect next.
 
-> **Status:** in development. The pipeline, the database load, the forecasts and the first
-> dashboard page work. The question-answering agent is not built yet.
+![The dashboard's overview](docs/overview.png)
+
+> **Status:** in development. The pipeline, the database, the forecasts and the dashboard
+> work. The question-answering agent works, but its last fixes have not been evaluated with
+> the real models yet.
 
 ## Data
 
@@ -18,6 +21,20 @@ Parquet, and handles these problems in the source:
 - **Invoices arrive late,** so the most recent months are incomplete.
 
 A load stops if row counts change or a category total turns negative.
+
+## Comparing years and presidents
+
+The dashboard covers every year since 2010 (in 2009 the allowance was still starting). The
+"Presidents" view sets two terms side by side, month against month, under these rules:
+
+- **Always in today's money.** Without that, inflation alone would make every later term look
+  more expensive.
+- **Only the months that both terms have.** An unfinished term is compared with the same
+  months of the other one.
+- **One name for each kind of expense.** The Chamber renamed vehicle rental in 2013; both
+  names count as the same category.
+- **It is not the president's spending.** The money is spent by the 513 deputies, from every
+  party. The term only marks the period, and the chart marks the pandemic.
 
 ## Forecasting
 
@@ -84,9 +101,30 @@ rows that changed, in one transaction, and stops if more than 5% of the expenses
 disappear. The CPF of private suppliers, a personal
 id, is removed, including from business names.
 
+## Ask the data
+
+A reader asks in Portuguese or English, and an agent (Groq, through the AI SDK) answers with
+the numbers, a chart and the query behind it.
+
+- **The model never writes SQL.** It fills in a form (measure, grouping, period, filters), and
+  the code turns it into a parameterised query. Queries run in a read-only transaction with a
+  time limit.
+- **Every amount is checked.** An answer with an amount in reais that is not in the query's
+  results is refused, and the next model tries. We added this after a model copied
+  R$ 492.050 as "R$ 492,05". It does not catch a correct number that answers another question.
+- **The 12 suggested questions do not need the AI.** Their answers are fixed sentences around
+  numbers queried from the database. When Groq is down or out of quota, the page says so and
+  offers them.
+- **Limits are explained.** Suppliers exist from 2023 only, recent months are marked as
+  incomplete, and high spending is never described as wrongdoing.
+
+`npm test` checks the queries against the database. `npm run eval` asks 19 questions whose
+answers `pipeline/questions.py` works out separately. In the last partial run, before the
+latest fixes and on the fallback models, 11 of the first 15 passed.
+
 ## Run it
 
-Requires [uv](https://docs.astral.sh/uv/) and Node.js 20.9 or later.
+Requires [uv](https://docs.astral.sh/uv/) and Node.js 22 or later.
 
 ```bash
 uv run python -m pipeline.clean      # download and clean all years (about 170 MB)
@@ -102,6 +140,12 @@ To load the database, copy `.env.example` to `.env`, set `NEON_URL`, and run:
 ```bash
 uv run --env-file .env python -m pipeline.load
 ```
+
+The agent reads `NEON_URL` and `GROQ_API_KEY` from `web/.env.local`. Without
+`GROQ_API_KEY`, or with `AI_OFF=1`, the page says that the AI is not available and the
+suggested questions still work.
+
+The visual identity is described at `/brand`, and its files are in [`brand/`](brand/).
 
 ## Reading the results
 

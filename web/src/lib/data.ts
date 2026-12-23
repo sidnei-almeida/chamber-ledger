@@ -20,6 +20,8 @@ export type Deputy = {
   id: number; rid: number; n: string; p: string | null; uf: string | null;
   v: number; r: number; a: number; ar: number; m: number;
 };
+export type StateMedians = Record<string, (number | null)[]>;
+export type YearDetail = { deputies: Deputy[]; stateMedians: StateMedians };
 export type Overview = {
   generated: string;
   lastComplete: [number, number];
@@ -34,8 +36,11 @@ export type Overview = {
     elections: { y: number; publicity: number; rest: number }[];
   };
   categories: Category[];
+  /** By first year of the term and category: spending in each month, at today's prices. */
+  terms: Record<string, Record<string, number[]>>;
+  /** The latest two years. The others are in `years/<year>.json`. */
   deputies: Record<string, Deputy[]>;
-  stateMedians: Record<string, Record<string, (number | null)[]>>;
+  stateMedians: Record<string, StateMedians>;
   linked: Record<string, number>;
 };
 export type DeputyYear = {
@@ -45,7 +50,11 @@ export type DeputyYear = {
   top: { d: string | null; c: string; s: string | null; v: number; u: string | null }[];
 };
 
-export const YEARS = [2026, 2025, 2024, 2023];
+/** Years with deputy detail, oldest first. */
+export const YEARS = Array.from({ length: 17 }, (_, i) => 2010 + i);
+/** Who was president, by the first year of the term. */
+export const PRESIDENTS: Record<number, string> = { 2007: "Lula 2", 2011: "Dilma 1", 2015: "Dilma/Temer", 2019: "Bolsonaro", 2023: "Lula 3" };
+export const termOf = (year: number) => year - ((year - 2011 + 4) % 4);
 /** Averages over fewer months than this say little about a deputy. */
 export const MIN_MONTHS = 3;
 export const isElectionYear = (year: number) => year % 4 === 2;
