@@ -1,9 +1,11 @@
 name: Update data
 
 # The Chamber publishes new files every morning, around 06:40 UTC.
+# The second run of the day is for when it did not answer the first.
 on:
   schedule:
     - cron: "23 9 * * *"
+    - cron: "23 15 * * *"
   workflow_dispatch:
 
 permissions:

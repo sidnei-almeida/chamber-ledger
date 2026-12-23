@@ -1,6 +1,7 @@
 import io
 import traceback
 import zipfile
+from datetime import date
 from email.message import EmailMessage
 
 import polars as pl
@@ -45,6 +46,15 @@ def test_load_stops_if_the_source_flips_its_signs():
         validate(raw, clean(raw), 2025)
 
 
+def test_a_refund_in_the_first_days_of_a_year_is_not_a_flipped_sign(monkeypatch):
+    raw = frame({"txtDescricao": "PASSAGEM AÉREA - RPA", "vlrLiquido": "-100.0"})
+    monkeypatch.setattr(source, "TODAY", date(2025, 1, 3))
+    validate(raw, clean(raw), 2025)
+    monkeypatch.setattr(source, "TODAY", date(2025, 2, 3))
+    with pytest.raises(ValueError, match="negative category totals"):
+        validate(raw, clean(raw), 2025)
+
+
 def test_personal_ids_are_removed_from_supplier_names():
     names = ["JOAO DA SILVA 12345678901", "123.456.789-01 - MARIA", "12.345.678 ANA SOUZA", "POSTO 2000 S.A.",
              "JOSE LIMA12345678901", "ANA REIS 012345678901", "RUI 00012345678901", "LIA 12345678901/98765432100 11122233344", "BAR LTDA:12345678000199"]
@@ -63,6 +73,7 @@ def archive(path, *changes):
 def test_a_broken_file_does_not_put_its_rows_in_the_log(tmp_path, monkeypatch):
     path = archive(tmp_path / "2025.zip", {}, {"numMes": "JOSE 123.456.789-09"})
     monkeypatch.setattr(source, "refresh", lambda *_: path)
+    monkeypatch.setattr(source, "CLEAN", tmp_path / "clean")
     with pytest.raises(ValueError, match="run") as error:
         source.run(2025)
     assert "JOSE" not in "".join(traceback.format_exception(error.value))

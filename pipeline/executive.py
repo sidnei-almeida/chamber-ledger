@@ -19,7 +19,7 @@ with a pause: what is older than about two years of travel and half a year of ca
 
 Usage: uv run python -m pipeline.executive [--local] [--history]
        --local    works with the files that are already here, without asking the portal
-       --history  adds what has settled since to `history/`, once a year. Without that folder, it
+       --history  adds what has settled since to `history/`, twice a year. Without that folder, it
                   starts from the first year, with 180 files: use --local if they are here.
 """
 
@@ -56,6 +56,8 @@ MAX_DAYS = 90
 MAX_AGE = 45
 # In no month since 2014 did a card file have less than 37% of the lines of the year before.
 MIN_LINES = 0.25
+# The portal has refused the 14th file in a row, and three of them may be of travel.
+MAX_BILLS = 10
 JOINED_LATER = [
     "Comando da Aeronáutica", "Comando do Exército", "Comando da Marinha",
     "Ministério das Relações Exteriores - Unidades com vínculo direto",
@@ -67,7 +69,7 @@ FIRST_TEST = 2018 * 12
 
 # Only these columns are used, and they are found by name.
 TRIP = {
-    "Situação": "status", "Nome do órgão superior": "top", "Nome órgão solicitante": "agency", "Nome": "name", "Função": "role",
+    "Situação": "status", "Nome do órgão superior": "top", "Código órgão solicitante": "code", "Nome órgão solicitante": "agency", "Nome": "name", "Função": "role",
     "Período - Data de início": "start", "Período - Data de fim": "end",
     "Valor diárias": "daily", "Valor passagens": "tickets", "Valor devolução": "returned", "Valor outros gastos": "other",
 }
@@ -80,6 +82,7 @@ CARD_UNITS = {
 
 # These have had purchases in every month since 2018.
 EVERY_MONTH = ("office", "abin", "security")
+EVERY_MONTH_FROM = 2018 * 12
 
 
 def last_complete(day: date) -> int:
@@ -126,13 +129,15 @@ def download(kind: str, name: str) -> Path | None:
     return path if path.exists() else None
 
 
-# The tables that `trips_of` makes, in `history/`.
-TRAVEL = ("totals", "ministers", "left_out")
+# The tables that `trips_of` makes, in `history/`. A trip is kept by the code of its agency, because the
+# portal renames the ministries of every year when a government changes them.
+TRAVEL = ("totals", "ministers", "left_out", "agencies")
 
 
 def kept(name: str) -> pl.DataFrame | None:
     path = HISTORY / f"{name}.csv"
-    return pl.read_csv(path, schema_overrides={"t": pl.Int32, "n": pl.Int64, "lines": pl.Int32}) if path.exists() else None
+    types = {"t": pl.Int32, "n": pl.Int64, "lines": pl.Int32, "code": pl.String}
+    return pl.read_csv(path, schema_overrides=types) if path.exists() else None
 
 
 def travel_files(after: int, until: int) -> list[Path]:
@@ -148,14 +153,14 @@ def travel_files(after: int, until: int) -> list[Path]:
 
 
 @discreet
-def trips_of(path: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Totals per month and ministry, the ministers' own trips, and what the totals leave out."""
+def trips_of(path: Path) -> tuple[pl.DataFrame, ...]:
+    """Totals per month and agency, the ministers' own trips, what the totals leave out, and the agencies' ministries."""
     data = (
         read(path, "_Viagem.csv", TRIP)
         .filter(pl.col("status") == "Realizada")
         .with_columns(pl.col("start", "end").str.to_date("%d/%m/%Y"))
         .select(
-            "top", "agency", "name", "role", "start",
+            "top", "code", "agency", "name", "role", "start",
             t=(pl.col("start").dt.year() * 12 + pl.col("start").dt.month() - 1).cast(pl.Int32),
             days=(pl.col("end") - pl.col("start")).dt.total_days() + 1,
             v=number("daily") + number("tickets") + number("other") - number("returned"),
@@ -167,10 +172,10 @@ def trips_of(path: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     if 2022 <= year < TODAY.year and renamed:
         raise ValueError(f"{path.name}: agencies to leave out were not found: {sorted(renamed)}")
     counted = ~pl.col("agency").is_in(JOINED_LATER) & (pl.col("days") <= MAX_DAYS)
-    totals = data.filter(counted).group_by("t", "top").agg(pl.sum("v"), n=pl.len())
+    totals = data.filter(counted).group_by("t", "code").agg(pl.sum("v"), n=pl.len())
     left_out = data.filter(~counted).group_by("t").agg(pl.sum("v"))
-    ministers = trips_of_ministers(data, year).group_by("name", "top", "t").agg(pl.sum("v"), n=pl.len())
-    return totals, ministers, left_out
+    ministers = trips_of_ministers(data, year).group_by("name", "code", "t").agg(pl.sum("v"), n=pl.len())
+    return totals, ministers, left_out, data.select("code", "top").unique("code").sort("code")
 
 
 def trips_of_ministers(data: pl.DataFrame, year: int) -> pl.DataFrame:
@@ -192,11 +197,13 @@ def trips_of_ministers(data: pl.DataFrame, year: int) -> pl.DataFrame:
 def without_farewells(people: pl.DataFrame, last: int) -> pl.DataFrame:
     """Drops the tickets home of ministers who left with a term, bought in the first month of the next one.
 
-    They are known by never travelling again, so this waits for three more months.
+    They are known by one trip and never another, so this waits for three more months. Two trips or more
+    are of someone who was still in office.
     """
     first_month = (pl.col("t") % 12 == 0) & ((pl.col("t") // 12 - 3) % 4 == 0) & (pl.col("t") + 3 <= last)
     begin, end = pl.col("t").min().over("name"), pl.col("t").max().over("name")
-    return people.filter(~(first_month & (pl.col("t") == end) & (begin < end)))
+    once = pl.col("n").sum().over("name", "t") == 1
+    return people.filter(~(first_month & once & (pl.col("t") == end) & (begin < end)))
 
 
 def purchase_month(data: pl.DataFrame) -> int:
@@ -241,8 +248,11 @@ def read_bills(bills: range, known: pl.DataFrame | None = None) -> pl.DataFrame:
 def cards() -> pl.DataFrame:
     """The Presidency's cards per month of purchase, checked."""
     history = kept("cards")
-    settled = history["t"].max()
-    data = read_bills(range(settled + 2, THIS_MONTH + 1), history)
+    settled = CARDS_FIRST - 2 if history is None else history["t"].max()
+    bills = range(settled + 2, THIS_MONTH + 1)
+    if history is not None and len(bills) > MAX_BILLS:
+        print(f"::warning::{len(bills)} bills to ask for. Run `python -m pipeline.executive --history` and commit it")
+    data = read_bills(bills, history)
     lines = dict(data.group_by("t").agg(pl.max("lines")).rows())
     newest = max(lines)
     if newest < THIS_MONTH - 4:
@@ -254,7 +264,7 @@ def cards() -> pl.DataFrame:
     for t, count in lines.items():
         if t <= settled:
             continue
-        absent = [unit for unit in EVERY_MONTH if (t, unit) not in paid]
+        absent = [unit for unit in EVERY_MONTH if (t, unit) not in paid and t >= EVERY_MONTH_FROM]
         if absent:
             raise ValueError(f"nothing from {absent} in {t % 12 + 1}/{t // 12}: a renamed unit would be counted with the others")
         if count < MIN_LINES * lines.get(t - 12, 0):
@@ -314,29 +324,46 @@ def series(data: pl.DataFrame, column: str, first: int, last: int) -> list[int]:
     return [round(found.get(t, 0)) for t in range(first, last + 1)]
 
 
+def day_written(files: list[Path]) -> date:
+    """The day that the oldest of these travel files was written. Months are settled by it, and not by today."""
+    updated = min(TODAY, *(made_on(path) for path in files))
+    if (TODAY - updated).days > MAX_AGE:
+        raise ValueError(f"the portal's travel files are from {updated}")
+    return updated
+
+
+def together(parts: list[tuple[pl.DataFrame, ...]]) -> list[pl.DataFrame]:
+    """The tables of some years, one after the other. Of an agency's ministries, only the last one."""
+    *tables, agencies = (pl.concat(tables, how="vertical_relaxed") for tables in zip(*parts, strict=True))
+    return [*tables, agencies.unique("code", keep="last", maintain_order=True)]
+
+
 def write_history() -> None:
     HISTORY.mkdir(exist_ok=True)
-    before = [kept(name) for name in TRAVEL]
-    after = FIRST // 12 - 1 if before[0] is None else before[0]["t"].max() // 12
-    parts = [trips_of(path) for path in travel_files(after, TODAY.year - 2)]
-    for name, old, *new in zip(TRAVEL, before, *parts, strict=True):
-        data = pl.concat([*([] if old is None else [old]), *new], how="vertical_relaxed").with_columns(pl.col("v").round(2))
-        data.sort(pl.exclude("v", "n")).write_csv(HISTORY / f"{name}.csv")
-    bills = kept("cards")
-    first = CARDS_FIRST if bills is None else bills["t"].max() + 2
-    read_bills(range(first, THIS_MONTH - 5), bills).write_csv(HISTORY / "cards.csv")
+    before = tuple(kept(name) for name in TRAVEL)
+    known = before[0] is not None
+    files = travel_files(before[0]["t"].max() // 12 if known else FIRST // 12 - 1, TODAY.year - 2)
+    if files:
+        day_written(files)
+        tables = together([*([before] if known else []), *map(trips_of, files)])
+        for name, data in zip(TRAVEL, tables, strict=True):
+            amounts = [column for column in ("v", "n") if column in data.columns]
+            data = data.with_columns(pl.col("v").round(2)) if amounts else data
+            data.sort(pl.exclude(amounts) if amounts else "code").write_csv(HISTORY / f"{name}.csv")
+    data = cards()
+    # Half a year is enough for a bill to be right. Of one that is missing, a whole year.
+    months = set(data["t"])
+    missing = [t for t in range(THIS_MONTH - 12, THIS_MONTH - 6) if t not in months]
+    data.filter(pl.col("t") < min([*missing, THIS_MONTH - 6])).write_csv(HISTORY / "cards.csv")
 
 
 def main() -> None:
-    history = [kept(name) for name in TRAVEL]
+    history = tuple(kept(name) for name in TRAVEL)
     files = travel_files(history[0]["t"].max() // 12, TODAY.year)
-    # Months are settled by the day the files were written, and not by today.
-    updated = min(TODAY, *(made_on(path) for path in files[-2:]))
-    if (TODAY - updated).days > MAX_AGE:
-        raise ValueError(f"the portal's travel files are from {updated}")
+    updated = day_written(files[-2:])
     last = last_complete(updated)
-    parts = [trips_of(path) for path in files]
-    totals, people, left_out = (pl.concat(tables, how="vertical_relaxed") for tables in zip(history, *parts, strict=True))
+    totals, people, left_out, agencies = together([history, *map(trips_of, files)])
+    totals, people = (data.join(agencies, on="code", how="left") for data in (totals, people))
     amounts = series(totals, "v", FIRST, THIS_MONTH)
     known = last - FIRST + 1
     if min(amounts[:known]) <= 0:

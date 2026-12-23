@@ -376,17 +376,18 @@ function PandemicYear({ data }: { data: Pandemic }) {
 
 function Calendar({ points }: { points: Point[] }) {
   const { t, money, compact, month } = useSettings();
-  const [active, setActive] = useState<Point | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
   const years = [...new Set(points.map((p) => p.y))];
   // Equal-sized groups, so that a few extreme months do not wash out the rest.
   const sorted = points.map((p) => p.value).sort((a, b) => a - b);
   const limits = RAMP.slice(1).map((_, i) => sorted[Math.floor((sorted.length * (i + 1)) / RAMP.length)]);
   const color = (value: number) => RAMP[limits.filter((limit) => value >= limit).length];
   const lookup = new Map(points.map((p) => [`${p.y}-${p.m}`, p]));
+  const active = pointed === null ? undefined : lookup.get(pointed);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-[300px] flex-1 grid-cols-[40px_repeat(12,minmax(0,1fr))] gap-[2px]" onPointerLeave={(e) => { if (e.pointerType !== "touch") setActive(null); }}>
+      <div className="grid min-h-[300px] flex-1 grid-cols-[40px_repeat(12,minmax(0,1fr))] gap-[2px]" onPointerLeave={(e) => { if (e.pointerType !== "touch") setPointed(null); }}>
         <span />
         {Array.from({ length: 12 }, (_, i) => (
           <span key={i} className="pb-1 text-center text-[length:calc(12*var(--u))] text-muted max-sm:text-[length:calc(10*var(--u))]">{month(i + 1)}</span>
@@ -400,7 +401,7 @@ function Calendar({ points }: { points: Point[] }) {
                 <span
                   key={i}
                   data-hint={`${month(i + 1, "long")} ${year}|${money(point.value)}`}
-                  onPointerEnter={() => setActive(point)}
+                  onPointerEnter={() => setPointed(`${point.y}-${point.m}`)}
                   className="cell rounded-[2px] transition-colors duration-700 hover:outline-2 hover:outline-ink"
                   style={{ background: color(point.value), animationDelay: `${((year - years[0]) * 12 + i) * 9}ms` }}
                 />

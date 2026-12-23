@@ -122,6 +122,8 @@ IN_OFFICE = {
     2023: dict.fromkeys(
         ("MAURO LUIZ IECKER VIEIRA", "MARCIO COSTA MACEDO", "CARLOS ROBERTO LUPI"), (date(2023, 1, 1), date(2023, 12, 31)),
     ),
+    # Worked in the ministry before leading it for 18 days.
+    2026: {"FRANCISCO TADEU BARBOSA DE ALENCAR": (date(2026, 4, 3), date(2026, 4, 21))},
 }
 
 # Ministries carry today's names in the portal, in old years too. These ministers led one with another name.

@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
@@ -30,6 +30,7 @@ URL = "https://www.camara.leg.br/cotas/Ano-{year}.csv.zip"
 # AS_OF=2026-12-22 runs the pipeline as if it were that day.
 TODAY = date.fromisoformat(os.environ.get("AS_OF") or date.today().isoformat())
 YEARS = range(2009, TODAY.year + 1)
+PATIENCE = 10 * 60
 
 # The source stores ordinary expenses as negative numbers, but these categories as
 # positive ones. In the clean data, spending is always positive and refunds negative.
@@ -167,7 +168,9 @@ def validate(raw: pl.DataFrame, data: pl.DataFrame, year: int) -> None:
             problems.append(f"{missing} rows without {column}")
 
     totals = data.group_by("category").agg(pl.sum("amount"))
-    if (negative := totals.filter(pl.col("amount") < 0)).height:
+    # In the first days of a year, one refund may be more than the few expenses of its category.
+    early = year == TODAY.year and TODAY.month == 1
+    if not early and (negative := totals.filter(pl.col("amount") < 0)).height:
         problems.append(f"negative category totals: {negative['category'].to_list()}")
     if problems:
         raise ValueError(f"{year}: " + "; ".join(problems))
@@ -193,12 +196,16 @@ def run(year: int) -> str:
 
 if __name__ == "__main__":
     years = [int(y) for y in sys.argv[1:]] or YEARS
-    failed = False
-    with ThreadPoolExecutor(4) as pool:
-        for year, job in [(y, pool.submit(run, y)) for y in years]:
-            try:
-                print(job.result())
-            except Exception as error:
-                failed = True
-                print(f"FAILED {year}: {error}")
-    sys.exit(failed)
+    pool, failed = ThreadPoolExecutor(4), False
+    jobs = {year: pool.submit(run, year) for year in years}
+    # A run takes less than a minute. A server that does not answer could hold it for almost an hour.
+    late = wait(jobs.values(), timeout=PATIENCE).not_done
+    for year, job in jobs.items():
+        try:
+            print(f"FAILED {year}: not done after {PATIENCE // 60} minutes" if job in late else job.result())
+        except Exception as error:
+            failed = True
+            print(f"FAILED {year}: {error}")
+    sys.stdout.flush()
+    # Not `sys.exit`, which would wait for the ones that are stuck.
+    os._exit(failed or bool(late))

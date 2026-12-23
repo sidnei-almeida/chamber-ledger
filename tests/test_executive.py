@@ -133,13 +133,14 @@ def test_amounts_in_another_format_stop_the_run(tmp_path):
 def trip(**changes):
     row = {"status": "Realizada", "top": "Ministério da Saúde", "agency": "Fiocruz", "name": "ANA", "role": "-1", "start": "10/03/2022",
            "end": "12/03/2022", "daily": "100,00", "tickets": "50,00", "returned": "10,00", "other": "0,00"} | changes
+    row["code"] = f"{row['agency']}, {row['top']}"
     return [row[short] for short in TRIP.values()]
 
 
 def test_an_agency_to_leave_out_cannot_disappear(tmp_path, monkeypatch):
     later = [trip(agency=name) for name in JOINED_LATER]
-    totals, _, left_out = trips_of(zipped(tmp_path / "2022.zip", "_Viagem.csv", TRIP, [trip(), *later]))
-    assert totals.rows() == [(2022 * 12 + 2, "Ministério da Saúde", 140.0, 1)]
+    totals, _, left_out, _ = trips_of(zipped(tmp_path / "2022.zip", "_Viagem.csv", TRIP, [trip(), *later]))
+    assert totals.rows() == [(2022 * 12 + 2, "Fiocruz, Ministério da Saúde", 140.0, 1)]
     assert left_out.rows() == [(2022 * 12 + 2, 560.0)]
     # Last year's file is checked too, and that of the year that is filling up is not.
     monkeypatch.setattr(executive, "TODAY", date(2026, 1, 4))
@@ -152,7 +153,7 @@ def test_an_agency_to_leave_out_cannot_disappear(tmp_path, monkeypatch):
 
 def test_which_trips_count(tmp_path):
     march = 2020 * 12 + 2
-    totals, ministers, left_out = trips_of(zipped(tmp_path / "2020.zip", "_Viagem.csv", TRIP, [
+    totals, ministers, left_out, agencies = trips_of(zipped(tmp_path / "2020.zip", "_Viagem.csv", TRIP, [
         trip(start="31/03/2020", end="02/04/2020", other="1.000,00"),
         trip(status="Não realizada"),
         trip(start="01/03/2020", end="29/05/2020"), trip(start="01/03/2020", end="30/05/2020"),
@@ -162,8 +163,9 @@ def test_which_trips_count(tmp_path):
         trip(name="AIDE", role="CNE-0002", start="05/03/2020", end="05/03/2020"),
     ]))
     # 1,140 + 140 (90 days) + the minister's 140 and 240 + 140.
-    assert totals.rows() == [(march, "Ministério da Saúde", 1800.0, 5)]
-    assert ministers.rows() == [("BOSS", "Ministério da Saúde", march, 520.0, 3)]
+    assert totals.rows() == [(march, "Fiocruz, Ministério da Saúde", 1800.0, 5)]
+    assert ministers.rows() == [("BOSS", "Fiocruz, Ministério da Saúde", march, 520.0, 3)]
+    assert agencies.rows() == [("Fiocruz, Ministério da Saúde", "Ministério da Saúde")]
     assert left_out.rows() == [(march, 280.0)]
 
 
@@ -203,10 +205,12 @@ def test_a_minister_without_the_code_counts_only_by_dates():
 def test_a_ticket_home_does_not_make_a_minister_of_the_next_term():
     january = 2027 * 12
     people = pl.DataFrame({
-        "name": ["LEFT", "LEFT", "STAYED", "STAYED", "STAYED", "NEW", "MID-TERM", "MID-TERM"],
-        "t": [january - 3, january, january - 3, january, january + 1, january, january - 15, january - 12],
+        "name": ["LEFT", "LEFT", "STAYED", "STAYED", "STAYED", "NEW", "MID-TERM", "MID-TERM", "FEBRUARY", "FEBRUARY", "FEBRUARY"],
+        "t": [january - 3, january, january - 3, january, january + 1, january, january - 15, january - 12, january - 3, january, january],
+        "n": [1] * 11,
     })
-    assert without_farewells(people, january + 3).equals(people[[0, 2, 3, 4, 5, 6, 7]])
+    # Who left in February had more to do in January than go home.
+    assert without_farewells(people, january + 3).equals(people[[0, *range(2, 11)]])
     # Until then, who is only waiting for the next trip cannot be told from who left.
     assert without_farewells(people, january + 2).equals(people)
 
@@ -406,6 +410,16 @@ def test_what_shrank_is_named(path, value, lost):
     assert load.shrunk(weekly(), new) == lost
 
 
+def test_the_newest_bill_may_go_away_for_a_while_too():
+    def until(months):
+        data = weekly()
+        data["cards"] = {key: value if key == "first" else value[:months] for key, value in data["cards"].items()}
+        return data
+
+    assert load.shrunk(weekly(), until(23)) == []
+    assert load.shrunk(weekly(), until(11)) == ["cards in 2025", "cards in 12/2025"]
+
+
 class Database:
     """Holds the weekly file, and notes what was written over it."""
     def __init__(self, stored):
@@ -514,12 +528,12 @@ def world(portal, tmp_path, monkeypatch):
 
 def test_the_whole_file(world, tmp_path):
     executive.write_history()
-    old = len(world["asked"])
     # Only once a year. The second time there is nothing to add.
     before = {path.name: path.read_text() for path in executive.HISTORY.iterdir()}
     executive.write_history()
     assert {path.name: path.read_text() for path in executive.HISTORY.iterdir()} == before
-    assert set(before) == {"totals.csv", "ministers.csv", "left_out.csv", "cards.csv"}
+    assert set(before) == {"totals.csv", "ministers.csv", "left_out.csv", "agencies.csv", "cards.csv"}
+    old = len(world["asked"])
     executive.main()
     data = json.loads((tmp_path / "site" / "executive.json").read_text())
     assert (data["updated"], data["first"], data["lastComplete"]) == ("2026-12-20", [2014, 1], [2026, 8])
@@ -543,9 +557,8 @@ def test_the_whole_file(world, tmp_path):
     assert cards["officeSecret"] == [8, 9, *[10] * 4, None, *[10] * 7]
     assert cards["secret"] == [8, 9, *[40] * 4, None, *[40] * 7]
     assert (cards["abin"][:3], cards["other"][:7]) == ([0, 0, 10], [0, 0, 0, 0, 0, 0, None])
-    # The weekly run asks for two years of travel and half a year of bills, and none is asked for twice.
-    assert [name for name, _ in world["asked"][old:]] == ["viagens/2025", "viagens/2026", *(f"cpgf/2026{m:02}" for m in range(7, 13))]
-    assert old == 17 and len({name for name, _ in world["asked"]}) == 25
+    # The weekly run asks for two years of travel and the bills after the kept ones, none of them twice.
+    assert [name for name, _ in world["asked"][old:]] == ["viagens/2025", "viagens/2026", *(f"cpgf/2026{m:02}" for m in range(5, 13))]
 
 
 def test_months_settle_by_the_files_date_and_not_by_today(world, monkeypatch, tmp_path):
@@ -560,6 +573,45 @@ def test_months_settle_by_the_files_date_and_not_by_today(world, monkeypatch, tm
         executive.main()
 
 
+def test_a_renamed_ministry_stays_one_in_the_kept_years_too(world, tmp_path):
+    executive.write_history()
+    for year in (2025, 2026):
+        (tmp_path / "raw" / "viagens" / f"{year}.zip").unlink(missing_ok=True)
+        with zipfile.ZipFile(io.BytesIO(world[f"viagens/{year}"])) as archive:
+            name = archive.namelist()[0]
+            text = archive.read(name).decode("latin-1").replace('"Ministério da Saúde"', '"Ministério da Vida"')
+        with zipfile.ZipFile(tmp_path / "v.zip", "w") as archive:
+            archive.writestr(zipfile.ZipInfo(name, WRITTEN), text.encode("latin-1"))
+        world[f"viagens/{year}"] = (tmp_path / "v.zip").read_bytes()
+    executive.main()
+    data = json.loads((tmp_path / "site" / "executive.json").read_text())
+    assert sorted(m["pt"] for m in data["ministries"]) == ["Defesa", "Fazenda", "Presidência", "Vida"]
+    assert sum(sum(m["values"]) for m in data["ministries"]) == sum(data["travel"])
+
+
+def test_what_the_weekly_run_would_refuse_is_not_kept(world, tmp_path):
+    executive.write_history()
+    good = (executive.HISTORY / "cards.csv").read_text()
+    (executive.HISTORY / "cards.csv").write_text("\n".join(good.splitlines()[:6]) + "\n")
+    world["cpgf/202604"] = bill(tmp_path, "10/03/2026", without=CARD_UNITS["abin"])
+    with pytest.raises(ValueError, match="abin"):
+        executive.write_history()
+
+
+def test_a_missing_bill_is_waited_for_before_the_ones_after_it_are_kept(world, monkeypatch, tmp_path):
+    def last_kept(year, month):
+        monkeypatch.setattr(executive, "THIS_MONTH", year * 12 + month - 1)
+        executive.write_history()
+        t = executive.kept("cards")["t"].max()
+        return t // 12, t % 12 + 1
+
+    # April has no purchases, because May's bill was never published. After a year it is given up.
+    assert last_kept(2026, 12) == (2026, 3)
+    world |= {f"cpgf/2027{m:02}": bill(tmp_path, f"10/{(m - 2) % 12 + 1:02}/{2027 if m > 1 else 2026}") for m in range(1, 6)}
+    assert last_kept(2027, 4) == (2026, 3)
+    assert last_kept(2027, 5) == (2026, 10)
+
+
 def test_names_of_ministries_exist():
     assert set(executive.WITHOUT) <= set(executive.MINISTRIES)
     assert set(executive.LED) <= set(executive.KNOWN_AS)
@@ -567,7 +619,9 @@ def test_names_of_ministries_exist():
 
 
 def test_the_kept_years_are_whole():
-    totals, ministers, left_out = (executive.kept(name) for name in executive.TRAVEL)
+    totals, ministers, left_out, agencies = (executive.kept(name) for name in executive.TRAVEL)
+    assert set(totals["code"]) | set(ministers["code"]) <= set(agencies["code"])
+    assert agencies["code"].is_unique().all()
     last = totals["t"].max()
     assert last % 12 == 11
     assert set(totals["t"]) == set(range(FIRST, last + 1)) >= set(left_out["t"])

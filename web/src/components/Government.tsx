@@ -62,7 +62,7 @@ export function Government({ data, executive, url }: { data: Overview; executive
 }
 
 function Presidencies({ data, executive, url: [params, update] }: { data: Overview; executive: Executive; url: ReturnType<typeof useUrlParams> }) {
-  const { t, index, compact, money, month, number, percent } = useSettings();
+  const { t, index, indexName, compact, money, month, number, percent } = useSettings();
   const today = useMemo(() => toToday(data, index), [data, index]);
   const first = monthOf(executive.first), last = monthOf(executive.lastComplete);
   const points: Point[] = executive.travel.map((v, i) => ({ month: first + i, value: v * today(first + i) }));
@@ -108,12 +108,16 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
         <div className="grid min-h-0 min-w-0 gap-3 lg:grid-rows-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <Panel
             title={t(`No período ${whole(term.name)}, o governo federal gastou ${compact(average(term))} por mês em viagens`, `In the ${whole(term.name)} years, the federal government spent ${compact(average(term))} a month on travel`)}
-            note={t(`Passagens e diárias ${term === terms[0] ? `de ${years(term)}` : `até ${when(term.to, "long")}`}, em dinheiro de hoje. Sem as Forças Armadas e o Itamaraty.`,
-              `${term === terms[0] ? `In ${years(term)}` : `Through ${when(term.to, "long")}`}, in today's money. Without the armed forces and the foreign service.`)}
+            note={t(`Passagens e diárias ${term === terms[0] ? `de ${years(term)}` : `até ${when(term.to, "long")}`}, em dinheiro de hoje, pelo ${indexName}. Sem as Forças Armadas e o Itamaraty.`,
+              `${term === terms[0] ? `In ${years(term)}` : `Through ${when(term.to, "long")}`}, in today's money, by ${indexName}. Without the armed forces and the foreign service.`)}
             about={
               <>
                 {t(`Para comparar os governos com a mesma régua, ficam de fora as Forças Armadas e o Itamaraty, que só entraram no sistema entre 2015 e 2021, e as viagens de mais de 90 dias, que demoram a aparecer. O que o portal registra delas soma mais ${compact(leftOut)} por mês neste período. Também não entram os voos da FAB, que não têm preço publicado, nem as viagens que o portal marca como não realizadas, mesmo quando parte delas foi paga.`,
                   `So that every government is measured alike, this leaves out the armed forces and the foreign service, which only joined the system between 2015 and 2021, and trips of over 90 days, which take long to appear. What the portal records of them adds another ${compact(leftOut)} a month in these years. Air Force flights, which have no published price, are not included either, nor are trips that the portal marks as not taken, even when part of them was paid.`)}
+                <span className="mt-2 block">
+                  {t("Viagem tem época: janeiro custa menos da metade de um mês comum. Por isso, a média de quem governou só parte de um ano não se compara direto com a dos outros. Se cada mês do ano tivesse o mesmo peso, Dilma 2 e Temer ficariam quase iguais.",
+                    "Travel has seasons: January costs less than half of an average month. So the average of a president who governed for part of a year does not compare directly with the others. If every month of the year weighed the same, Dilma 2 and Temer would be almost equal.")}
+                </span>
                 <span className="mt-2 block">
                   {t(`O portal só tem dados completos desde 2014. Uma viagem aparece depois que as contas dela fecham, por isso os meses depois de ${when(last, "long")} são previsão. Ela errou ${percent(error.model)} em média ao prever o mês seguinte, contra ${percent(error.naive)} de repetir o ano anterior, sem contar a pandemia e o ano seguinte a ela.`,
                     `The portal only has complete data since 2014. A trip appears once its accounts are settled, so the months after ${when(last, "long")} are a forecast. It missed the next month by ${percent(error.model)} on average, against ${percent(error.naive)} for repeating the year before, leaving out the pandemic and the year after it.`)}
@@ -242,7 +246,7 @@ type Bill = { month: number; parts: Record<Unit, number>; total: number; secret:
 function Cards({ executive: { cards }, today, chosen, choose, choosable, when }: {
   executive: Executive; today: (month: number) => number; chosen: Term; choose: (name: string) => void; choosable: string[]; when: (month: number, style?: "short" | "long") => string;
 }) {
-  const { t, compact, money, percent } = useSettings();
+  const { t, indexName, compact, money, percent } = useSettings();
   const first = monthOf(cards.first), last = first + cards.office.length - 1;
   const bills = cards.office.map((v, i): Bill | null => {
     if (v === null) return null;
@@ -261,7 +265,7 @@ function Cards({ executive: { cards }, today, chosen, choose, choosable, when }:
   return (
     <Panel
       title={t(`${share(row.secret)} do cartão da Presidência no período ${whole(row.name)} é sigiloso`, `${share(row.secret)} of the Presidency's card spending in the ${whole(row.name)} years is secret`)}
-      note={t("Média de compras por mês, em dinheiro de hoje.", "Average purchases a month, in today's money.")}
+      note={t(`Média de compras por mês, em dinheiro de hoje, pelo ${indexName}.`, `Average purchases a month, in today's money, by ${indexName}.`)}
       about={t(
         `Cada barra é um mês de compras, de ${when(first, "long")} a ${when(last, "long")}. A Administração da Presidência paga as despesas do presidente e da equipe. Das compras sigilosas, o portal publica o valor, mas não a data nem quem recebeu. A lei permite o sigilo por segurança. No período ${whole(row.name)}, ele cobre ${share(row.officeSecret)} do gasto da Administração da Presidência.`,
         `Each bar is a month of purchases, from ${when(first, "long")} to ${when(last, "long")}. The Presidency administration pays for the president and the staff. Of secret purchases, the portal publishes the amount, but not the date or who was paid. The law allows secrecy for security reasons. In the ${whole(row.name)} years, it covers ${share(row.officeSecret)} of what the Presidency administration spent.`,
@@ -377,7 +381,7 @@ const LISTED = 12;
 
 /** Who travelled in the chosen presidency: each minister, or everyone in each ministry. */
 function People({ executive, today, term, when }: { executive: Executive; today: (month: number) => number; term: Term; when: (month: number, style?: "short" | "long") => string }) {
-  const { t, lang, compact, money, number, percent } = useSettings();
+  const { t, lang, indexName, compact, money, number, percent } = useSettings();
   const [asked, setAsked] = useState<"people" | "ministries">("people");
   const first = monthOf(executive.first), known = term.from >= MINISTERS_FROM;
   const inTerm = (i: number) => first + i >= term.from && first + i <= term.to;
@@ -393,11 +397,11 @@ function People({ executive, today, term, when }: { executive: Executive; today:
     <Panel
       title={by === "people" ? t(`${rows[0].name} teve o maior gasto com viagens entre os ministros`, `${rows[0].name} had the highest travel spending among ministers`) : t(`${rows[0].name}: ${percent(Math.round((100 * rows[0].value) / total))} do gasto com viagens`, `${rows[0].name}: ${percent(Math.round((100 * rows[0].value) / total))} of travel spending`)}
       note={by === "people"
-        ? t(`Total das viagens oficiais no período ${whole(term.name)}, até ${when(term.to, "long")}, em dinheiro de hoje. Voos da FAB não entram.`, `Total of official trips in the ${whole(term.name)} years, through ${when(term.to, "long")}, in today's money. Air Force flights are not included.`)
-        : t(`Média por mês no período ${whole(term.name)}, com os servidores de cada um.${known ? "" : " O portal só identifica os ministros a partir de 2019."}`, `Monthly average in the ${whole(term.name)} years, with the staff of each.${known ? "" : " The portal only identifies ministers from 2019 on."}`)}
+        ? t(`Total das viagens oficiais no período ${whole(term.name)}, até ${when(term.to, "long")}, em dinheiro de hoje, pelo ${indexName}. Voos da FAB não entram.`, `Total of official trips in the ${whole(term.name)} years, through ${when(term.to, "long")}, in today's money, by ${indexName}. Air Force flights are not included.`)
+        : t(`Média por mês no período ${whole(term.name)}, com os servidores de cada um.${known ? "" : " A lista de ministros começa em 2019, porque antes o portal quase não registrava o cargo."}`, `Monthly average in the ${whole(term.name)} years, with the staff of each.${known ? "" : " The list of ministers starts in 2019, because before that the portal rarely recorded the role."}`)}
       about={by === "people"
-        ? t("Entram as viagens que o portal registra com o cargo de ministro, de qualquer duração. Quem chefiou mais de um ministério aparece naquele em que mais viajou.",
-          "These are the trips that the portal records under the role of minister, of any length. Those who led more than one ministry appear with the one they travelled most for.")
+        ? t("Entram as viagens que o portal registra com o cargo de ministro, de qualquer duração. Onde falta o cargo, como em quase todo o ano de 2019, entram as que cada um fez enquanto era ministro. Quem chefiou mais de um ministério aparece naquele em que mais viajou.",
+          "These are the trips that the portal records under the role of minister, of any length. Where the role is missing, as in most of 2019, they are the ones each person took while in office. Those who led more than one ministry appear with the one they travelled most for.")
         : t("O portal usa os nomes de hoje para todos os anos. Por isso, órgãos de governos passados podem aparecer em ministérios que ainda não existiam. As viagens de mais de 90 dias, as Forças Armadas e o Itamaraty ficam de fora.",
           "The portal uses today's names for every year, so agencies of past governments may appear in ministries that did not exist yet. Trips of over 90 days, the armed forces and the foreign service are left out.")}
       table={by === "people"
@@ -410,7 +414,7 @@ function People({ executive, today, term, when }: { executive: Executive; today:
       <Rows
         key={`${term.name}-${by}`}
         // Short screens keep the largest ones; the table has them all.
-        className="[@media(min-width:1024px)_and_(max-height:800px)]:[&>li:nth-child(n+10)]:hidden"
+        className="[@media(min-width:1024px)_and_(max-height:860px)]:[&>li:nth-child(n+11)]:hidden [@media(min-width:1024px)_and_(max-height:800px)]:[&>li:nth-child(n+10)]:hidden"
         items={rows.slice(0, LISTED).map((r) => ({ ...r, text: compact(r.value), hint: by === "people" ? `${r.detail}, ${number(r.trips)} ${r.trips === 1 ? t("viagem", "trip") : t("viagens", "trips")}|${money(r.value)}` : `${percent((100 * r.value) / total)} ${t("do gasto", "of spending")}|${money(r.value)}` }))}
       />
     </Panel>

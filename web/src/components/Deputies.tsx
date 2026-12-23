@@ -22,22 +22,32 @@ export function rank(deputies: Deputy[], real: boolean): Ranked[] {
 
 type Metric = "gap" | "avg";
 
-/** Places dots side by side along x, stacking them outwards only where they would overlap. */
-function swarm(list: Ranked[], x: (d: Ranked) => number, radius: number) {
-  const gap = radius * 2 + 1;
-  const placed: { d: Ranked; x: number; y: number }[] = [];
-  for (const d of [...list].sort((a, b) => x(a) - x(b))) {
-    const cx = x(d);
-    const near: typeof placed = [];
-    for (let i = placed.length - 1; i >= 0 && cx - placed[i].x < gap; i--) near.push(placed[i]);
-    const options = [0, ...near.flatMap((p) => {
-      const dy = Math.sqrt(gap ** 2 - (cx - p.x) ** 2) + 0.01;
-      return [p.y - dy, p.y + dy];
-    })].sort((a, b) => Math.abs(a) - Math.abs(b));
-    const y = options.find((o) => near.every((p) => (cx - p.x) ** 2 + (o - p.y) ** 2 >= gap ** 2 - 0.001)) ?? 0;
-    placed.push({ d, x: cx, y });
+/** The free place nearest to the middle, among stretches that are taken. */
+function nearestFree(taken: [number, number][]) {
+  let low = -Infinity, high = -Infinity;
+  for (const [from, to] of taken.sort((a, b) => a[0] - b[0])) {
+    if (from < high) { high = Math.max(high, to); continue; }
+    if (low < 0 && high > 0) break;
+    [low, high] = [from, to];
   }
-  return placed;
+  if (low >= 0 || high <= 0) return 0;
+  return -low <= high ? low : high;
+}
+
+/** Places dots side by side along x, stacking them outwards only where they would overlap. Null if they reach past `limit`. */
+function swarm(list: Ranked[], x: (d: Ranked) => number, radius: number, limit: number) {
+  const gap = radius * 2 + 1;
+  const dots = list.map((d) => ({ d, x: x(d), y: 0 })).sort((a, b) => a.x - b.x);
+  for (const [i, dot] of dots.entries()) {
+    const taken: [number, number][] = [];
+    for (let j = i - 1; j >= 0 && dot.x - dots[j].x < gap; j--) {
+      const reach = Math.sqrt(gap ** 2 - (dot.x - dots[j].x) ** 2) + 0.01;
+      taken.push([dots[j].y - reach, dots[j].y + reach]);
+    }
+    dot.y = nearestFree(taken);
+    if (Math.abs(dot.y) > limit) return null;
+  }
+  return dots;
 }
 
 export function DeputySwarm({ list, uf, party, onOpen }: {
@@ -52,13 +62,10 @@ export function DeputySwarm({ list, uf, party, onOpen }: {
     const values = list.map((d) => d[metric]);
     const x = scaleLinear([Math.min(...values), Math.max(...values)], [26, width - 26]).nice();
     // In some years nearly everyone spends the same, so the dots shrink to keep the chart on one screen.
-    let radius = 12;
-    let dots, reach;
-    do {
-      radius -= 0.5;
-      dots = swarm(list, (d) => x(d[metric]), radius);
-      reach = Math.max(20, ...dots.map((p) => Math.abs(p.y))) + radius + 6;
-    } while (reach > room / 2 - 25 && radius > 1.5);
+    const smallest = 1.5;
+    let radius = 11.5, dots = null;
+    while (radius > smallest && !(dots = swarm(list, (d) => x(d[metric]), radius, room / 2 - 31 - radius))) radius -= 0.5;
+    dots ??= swarm(list, (d) => x(d[metric]), smallest, Infinity)!;
     return { dots, x, height: room, middle: (room - 2) / 2, radius };
   }, [list, metric, width, room]);
 

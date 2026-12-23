@@ -124,7 +124,7 @@ def shrunk(old: dict, new: dict) -> list[str]:
     bills, new_bills = cards(old), cards(new)
     # A recent bill may go away for a while, when the portal puts it in its right month. The page says so.
     bills = [
-        None if i >= len(bills) - 12 and i < len(new_bills) and new_bills[i] is None else value
+        None if i >= len(bills) - 12 and (i >= len(new_bills) or new_bills[i] is None) else value
         for i, value in enumerate(bills)
     ]
     lost = []
