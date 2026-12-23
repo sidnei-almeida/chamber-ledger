@@ -1,155 +1,189 @@
-# Chamber Ledger
+<div align="center">
 
-Where Brazil's federal deputies spend their public expense allowance, which expenses
-look unusual, and what to expect next.
+<img src="docs/banner.webp" alt="The upturned dome of Brazil's Chamber of Deputies, drawn as the hanging bars of a chart, with one bar lit in amber" width="100%">
 
-**[Open the dashboard](https://chamber-ledger.vercel.app)**
+<br><br>
 
-![The dashboard's overview](docs/overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/logo.svg">
+  <img src="brand/logo-on-light.svg" alt="Chamber Ledger" width="280">
+</picture>
 
-> **Status:** in development. The pipeline, the database, the forecasts and the dashboard
-> work. The question-answering agent works, but its last fixes have not been evaluated with
-> the real models yet.
+**5.3 million public expenses of Brazil's federal deputies, cleaned, explained and forecast.**
 
-## Data
+[![Dashboard](https://img.shields.io/badge/dashboard-live-cf8a26?style=flat-square&labelColor=0c0e10)](https://chamber-ledger.vercel.app)
+[![Tests](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/chamber-ledger/tests.yml?style=flat-square&label=tests&labelColor=0c0e10&color=cf8a26)](https://github.com/sidnei-almeida/chamber-ledger/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/python-3.12+-cf8a26?style=flat-square&labelColor=0c0e10)](pyproject.toml)
+[![Next.js](https://img.shields.io/badge/next.js-16-cf8a26?style=flat-square&labelColor=0c0e10)](web)
+[![License](https://img.shields.io/badge/license-MIT-cf8a26?style=flat-square&labelColor=0c0e10)](LICENSE)
 
-The [Chamber of Deputies](https://www.camara.leg.br/cota-parlamentar/) publishes every
-expense since 2009: 5.3 million rows. The pipeline turns the yearly CSV files into clean
-Parquet, and handles these problems in the source:
+[**Open the dashboard**](https://chamber-ledger.vercel.app) · [Findings](#findings) · [Forecast](#forecast) · [Notebooks](#notebooks) · [How it works](#how-it-works) · [Run it](#run-it)
 
-- **Signs are inverted.** Ordinary expenses are stored as negative numbers, and most air
-  travel as positive ones. In the clean data, spending is positive and refunds are negative.
-- **There is no unique key.** Thousands of rows have `0` as their document id.
-- **Invoices arrive late,** so the most recent months are incomplete.
+</div>
 
-A load stops if row counts change or a category total turns negative.
+---
 
-## Comparing years and presidents
+Every month, Brazil's 513 federal deputies are refunded for flights, fuel, offices and publicity. The Chamber of Deputies publishes each expense, but as raw files with inverted signs and no unique key. Chamber Ledger turns them into answers: where the money goes, what makes it rise and fall, and what to expect in the next three months.
 
-The dashboard covers every year since 2010 (in 2009 the allowance was still starting). The
-"Presidents" view sets two terms side by side, month against month, under these rules:
+| R$ 3.7 billion | 17 years | 7.0% | 99.4% |
+|:---:|:---:|:---:|:---:|
+| spent since 2009 | of monthly history | error when forecasting the next month, against 13.9% for repeating the last one | of the yearly ceiling used by the typical deputy in 2025 |
 
-- **Always in today's money.** Without that, inflation alone would make every later term look
-  more expensive.
-- **Only the months that both terms have.** An unfinished term is compared with the same
-  months of the other one.
-- **One name for each kind of expense.** The Chamber renamed vehicle rental in 2013; both
-  names count as the same category.
-- **It is not the president's spending.** The money is spent by the 513 deputies, from every
-  party. The term only marks the period, and the chart marks the pandemic.
+<a href="https://chamber-ledger.vercel.app"><img src="docs/overview.png" alt="The dashboard: total spending since 2009, the share of each category, and the forecast for the next months" width="100%"></a>
 
-## Forecasting
+## Findings
 
-The Chamber's monthly total, for 2019 to 2026. Each year is predicted by models trained
-only on earlier years. The error is WAPE, averaged over the eight years; lower is better.
+- **Elections empty the publicity budget.** Candidates cannot spend the allowance on publicity in the 120 days before the vote. It falls by more than 95% in every general election since 2010, and total spending falls by a third to a half.
+- **December is a deadline.** Unspent money is lost on 31 December. Deputies who reach it with one to three months of ceiling left spend about twice as much that month as those with almost nothing left.
+- **The pandemic cut spending by about 20%.** From March to December 2020, deputies spent some R$ 36 million less than a model that knew nothing after February expected. In ordinary years the same method misses by up to about 10%.
 
-| | Repeat last known month | Model |
-|---|---|---|
-| Next month | 13.9% | **7.0%** |
-| Three months ahead | 24.5% | **8.5%** |
+<img src="docs/publicity.webp" alt="In general election years, publicity falls to almost zero from July to September, while everything else falls much less" width="100%">
 
-Two rules in the Chamber's own regulation explain most of the calendar:
+## Forecast
 
-- **Candidates cannot spend the allowance on publicity in the 120 days before an
-  election.** Publicity falls by 95% or more, and total spending by almost half.
-- **Unspent money adds up during the year and is lost on 31 December.** Spending is close
-  to the ceiling: in 2025 the median deputy used 99.4% of it.
+One gradient boosting model per horizon predicts each deputy's month, and the Chamber's total is the sum. Each year from 2019 to 2026 is predicted by models trained **only on earlier years**.
 
-So the model knows each state's ceiling and how much of the year's money each deputy has
-left. This took the next-month error from 8.0% to 7.0%, and the December error from about
-16% to 9%. A bootstrap over months puts the gain just short of 95% confidence.
+| Error of the monthly total (WAPE) | Next month | Two months ahead | Three months ahead |
+|:--|:--:|:--:|:--:|
+| Repeat the last known month | 13.9% | 20.0% | 24.5% |
+| Transformer | 9.0% | 9.4% | 10.3% |
+| GRU | 8.1% | 8.7% | 9.5% |
+| Gradient boosting | 8.0% | 9.3% | 9.6% |
+| **Gradient boosting + spending ceiling** | **7.0%** | **8.0%** | **8.5%** |
 
-The model is gradient boosting. Before adding the ceiling, we also trained a Transformer and
-a GRU on five years of history per deputy. On the same test, they did no better than the
-trees: 8.7% and 8.1% for the next month, against 8.0%. The simpler model stayed.
+<img src="docs/forecast.webp" alt="Actual and predicted monthly totals from 2019 to 2026. The two lines are close, except in 2020" width="100%">
 
-Limitations:
+**What was tried, and what stayed**
 
-- One month ahead, the model loses to the simple guess in 2020, the first pandemic year.
-- The backtest assumes that the last known month is complete. Late invoices will make real
-  forecasts worse.
-- Forecasts are nominal, not adjusted for inflation.
+| Experiment | Result | Decision |
+|:--|:--|:--|
+| The state's ceiling and the money each deputy has left | Next-month error from 8.0% to 7.0%, and in December from 16% to 9% | Kept |
+| Transformer and GRU, trained on five years of history | The GRU ties with trees that have the same information; the Transformer is no better | Dropped: a GPU and 25 minutes of training for no clear gain |
+| Votes, events, flights, economy, unemployment and the dollar | At best 0.4 points, and no gain clearly above chance | Dropped |
 
-### The pandemic
+<details>
+<summary><b>Limits of the forecast</b></summary>
+<br>
 
-2020 stays in both the training data and the backtest. Before adding the ceiling, we tested
-two alternatives on 2021 to 2026, and neither changed the next-month error by much: 6.9% as it is, 6.7% without the
-pandemic months, and 6.7% with a pandemic yes/no variable. That variable cannot help in
-2020 either, because it is always zero before then.
+- In 2020, the first year of the pandemic, the model loses to repeating the last month. A new kind of crisis would surprise it again.
+- It is good for the total, not for one person: by deputy, the next-month error is 28%.
+- The ceiling's gain falls just short of 95% confidence. It stays because it appears where the rule says it should, in December.
+- The 80% range shown on the dashboard held about 75% of the months in a fair test.
+- The test assumes that the last known month is complete. Late invoices will make real errors larger.
+- Amounts are nominal, not adjusted for inflation.
 
-Instead, the pandemic is a result. Models that know nothing after February 2020 predict the
-rest of the year, and actual spending came in 20% lower, about R$ 36 million. In four
-ordinary years, actual spending was between 8% below and 11% above the same kind of
-estimate, so the size of the drop is approximate.
-To reproduce it, run `uv run python -m pipeline.pandemic`.
+</details>
 
-### Outside variables
+## Notebooks
 
-Before adding the ceiling, we tested six monthly series, each used only from the date it would have been published:
-votes and events in the Chamber, domestic air passengers (ANAC), and economic activity,
-unemployment and the dollar (Central Bank). As a correction to the model, the best one took
-the next-month error from 8.0% to 7.9%, and all six together raised it to 8.4%. None is
-used. This does not mean that they have no effect on spending, only that they do not
-predict it better than past spending does.
+All of them are saved with their results, so they can be read here on GitHub.
 
-The forecast therefore assumes no new shock. In a new crisis it would miss the first
-months, as it did in 2020.
+| | Notebook | Question |
+|:-:|:--|:--|
+| 1 | [Cleaning the data](notebooks/01_cleaning_the_data.ipynb) | What is wrong with the official files, and how is it fixed? |
+| 2 | [What moves the spending](notebooks/02_what_moves_spending.ipynb) | Why does it collapse before elections and jump in December? |
+| 3 | [Forecasting](notebooks/03_forecasting.ipynb) | How good is the model, year by year, and what does it look at? |
+| 4 | [Neural networks](notebooks/04_neural_networks.ipynb) | Would a Transformer or a GRU do better? |
+| 5 | [Outside variables](notebooks/05_outside_variables.ipynb) | Do the economy or the voting calendar help? |
+| 6 | [The pandemic](notebooks/06_the_pandemic.ipynb) | How much did it really change? |
 
-## Database
+## How it works
 
-Postgres on [Neon](https://neon.com), about 375 MB: monthly totals since 2009 and single
-expenses since 2023. Older expenses stay in Parquet, for training. A load writes only the
-rows that changed, in one transaction, and stops if more than 5% of the expenses would
-disappear. The CPF of private suppliers, a personal
-id, is removed, including from business names.
+```mermaid
+flowchart LR
+    A[Chamber of Deputies<br>yearly CSV files] --> B[clean.py<br>fix signs, remove personal ids,<br>validate]
+    B --> C[(Parquet<br>5.3M rows)]
+    C --> D[forecast.py<br>3 models, tested<br>year by year]
+    C --> E[load.py<br>only what changed]
+    E --> F[(Postgres<br>on Neon)]
+    C --> G[export.py]
+    D --> G
+    G --> H[Next.js dashboard]
+    F --> I[Question agent]
+    I --> H
+```
 
-## Ask the data
+### Data that stops when it is wrong
 
-A reader asks in Portuguese or English, and an agent (Groq, through the AI SDK) answers with
-the numbers, a chart and the query behind it.
+- **Signs are inverted in the source,** except in most air travel. In the clean data, spending is positive and refunds are negative.
+- **There is no unique key.** Thousands of rows have `0` as their id, so no row is dropped as a "duplicate".
+- **A load stops** if the row count changes, a category total turns negative, or more than 5% of the expenses would disappear from the database.
+- **Personal ids are removed.** The source publishes the CPF of sole traders inside their business names.
 
-- **The model never writes SQL.** It fills in a form (measure, grouping, period, filters), and
-  the code turns it into a parameterised query. Queries run in a read-only transaction with a
-  time limit.
-- **Every amount is checked.** An answer with an amount in reais that is not in the query's
-  results is refused, and the next model tries. We added this after a model copied
-  R$ 492.050 as "R$ 492,05". It does not catch a correct number that answers another question.
-- **The 12 suggested questions do not need the AI.** Their answers are fixed sentences around
-  numbers queried from the database. When Groq is down or out of quota, the page says so and
-  offers them.
-- **Limits are explained.** Suppliers exist from 2023 only, recent months are marked as
-  incomplete, and high spending is never described as wrongdoing.
+### Questions in plain language
 
-`npm test` checks the queries against the database. `npm run eval` asks 19 questions whose
-answers `pipeline/questions.py` works out separately. In the last partial run, before the
-latest fixes and on the fallback models, 11 of the first 15 passed.
+On the dashboard, a reader asks in Portuguese or English and gets the numbers, a chart and the query behind them.
+
+- **The language model never writes SQL.** It fills in a form, and the code turns it into a parameterised, read-only query with a time limit.
+- **Every amount is checked.** An answer with an amount in reais that is not in the query's results is refused, and the next model tries.
+- **It works without the AI.** Twelve suggested questions have fixed sentences around numbers from the database.
+
+The agent is the part still in progress: in its last partial evaluation, before the latest fixes, 11 of 15 questions passed.
+
+### Fair comparisons between governments
+
+The "Presidents" view compares two terms in today's money, using only the months that both have and one name for each kind of expense. It is **not the president's spending**: the money is spent by deputies of every party, and the term only marks the period.
 
 ## Run it
 
 Requires [uv](https://docs.astral.sh/uv/) and Node.js 22 or later.
 
 ```bash
-uv run python -m pipeline.clean      # download and clean all years (about 170 MB)
-uv run python -m pipeline.forecast   # reproduce the forecast table
+uv run python -m pipeline.clean      # download and clean every year (about 170 MB)
+uv run python -m pipeline.forecast   # reproduce the forecast
 uv run python -m pipeline.export     # write the dashboard's data files
 uv run pytest
 
 cd web && npm install && npm run dev # http://localhost:3000
 ```
 
-To load the database, copy `.env.example` to `.env`, set `NEON_URL`, and run:
+<details>
+<summary><b>Notebooks, experiments, database and agent</b></summary>
+<br>
 
 ```bash
+# Notebooks
+uv run --group notebooks jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+
+# Outside variables: the first run downloads about 500 MB
+uv run python -m research.outside_variables
+
+# Neural networks: needs PyTorch for your GPU, polars and scikit-learn
+python -m research.sequence_models transformer
+python -m research.sequence_models gru
+
+# Database: copy .env.example to .env and set NEON_URL
 uv run --env-file .env python -m pipeline.load
 ```
 
-The agent reads `NEON_URL` and `GROQ_API_KEY` from `web/.env.local`. Without
-`GROQ_API_KEY`, or with `AI_OFF=1`, the page says that the AI is not available and the
-suggested questions still work.
+The agent reads `NEON_URL` and `GROQ_API_KEY` from `web/.env.local`. Without `GROQ_API_KEY`, or with `AI_OFF=1`, the suggested questions still work. In `web`, `npm test` checks the queries against the database, and `npm run eval` tests the agent's answers.
 
-The visual identity is described at `/brand`, and its files are in [`brand/`](brand/).
+</details>
 
-## Reading the results
+<details>
+<summary><b>Repository map</b></summary>
+<br>
 
-An unusual expense is not evidence of wrongdoing. This project describes how spending
-compares with similar cases, and links to the original invoice where one is published.
+| Folder | What is in it |
+|:--|:--|
+| [`pipeline/`](pipeline) | Cleaning, ceilings, forecast, pandemic estimate, database load and export |
+| [`notebooks/`](notebooks) | The analysis, step by step |
+| [`research/`](research) | Experiments that did not make it into the model, with their results |
+| [`web/`](web) | The dashboard and the question agent |
+| [`tests/`](tests) | Tests of the pipeline |
+| [`brand/`](brand) | Logo and visual identity |
+
+</details>
+
+## Source and license
+
+The data comes from the [open data of the Chamber of Deputies](https://www.camara.leg.br/cota-parlamentar/). This is an independent project, not affiliated with the Chamber. High spending is not evidence of wrongdoing.
+
+The code is available under the [MIT License](LICENSE).
+
+<div align="center">
+<br>
+
+Made by [Sidnei Almeida](https://sidnei-almeida.github.io)
+
+</div>
