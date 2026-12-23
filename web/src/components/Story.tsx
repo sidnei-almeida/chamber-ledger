@@ -110,6 +110,7 @@ export function Story({ data }: { data: Overview }) {
     ];
   }, [bars, data, year, lang, t, compact, number, percent, month]);
 
+  const action = playing ? t("Pausar", "Pause") : scene === scenes.length - 1 ? t("Rever", "Replay") : t("Assistir", "Play");
   const go = (next: number) => setScene(Math.min(scenes.length - 1, Math.max(0, next)));
   useEffect(() => { goal.current = scene; redraw.current(); }, [scene]);
   useEffect(() => {
@@ -310,8 +311,6 @@ export function Story({ data }: { data: Overview }) {
 
   const bar = hover && bars[hover.i];
   const inReal = scene === 2;
-  const button = "grid h-9 min-w-9 place-items-center rounded-md border px-3 text-[length:calc(13*var(--u))]  disabled:cursor-default disabled:opacity-40";
-  const control = `${button} border-line bg-page/80 hover:bg-raised`;
   return (
     <section
       aria-label={t("A história do gasto", "The story of the spending")}
@@ -339,16 +338,18 @@ export function Story({ data }: { data: Overview }) {
           {scene === 3 && bar.expected && <span className="text-muted">{t("esperado", "expected")}: {money(bar.expected)}</span>}
         </div>
       )}
-      <div className="absolute inset-x-4 bottom-3 flex items-center gap-2 sm:inset-x-6">
+      {/* Only the play mark. The bars beside it and the arrow keys move between scenes. */}
+      <div className="absolute inset-x-4 bottom-3 flex items-center gap-3 sm:inset-x-6">
         <button
-          type="button" className={playing ? control : `${button} border-transparent bg-light px-4 font-medium text-page hover:brightness-110`}
+          type="button" aria-label={action} data-hint={action}
           onClick={() => { if (!playing) go(scene === scenes.length - 1 ? 0 : scene + 1); setPlaying(!playing); }}
+          className="-ml-2 grid size-9 shrink-0 place-items-center rounded-md text-light transition-colors hover:text-ink"
         >
-          {playing ? t("Pausar", "Pause") : scene === scenes.length - 1 ? t("Rever", "Replay") : t("Assistir", "Play")}
+          <svg width={18 * scale} height={18 * scale} viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+            <path d={playing ? "M4 2.500h2.600v11H4ZM9.400 2.500H12v11H9.400Z" : "M4 2.200v11.600L13.500 8Z"} />
+          </svg>
         </button>
-        <button type="button" className={control} disabled={!scene} onClick={() => { setPlaying(false); go(scene - 1); }} aria-label={t("Cena anterior", "Previous scene")}>←</button>
-        <button type="button" className={control} disabled={scene === scenes.length - 1} onClick={() => { setPlaying(false); go(scene + 1); }} aria-label={t("Próxima cena", "Next scene")}>→</button>
-        <div className="ml-2 flex flex-1 gap-1.5" role="group" aria-label={t("Cenas", "Scenes")}>
+        <div className="flex flex-1 gap-1.5" role="group" aria-label={t("Cenas", "Scenes")}>
           {scenes.map((s, i) => (
             <button key={i} type="button" data-hint={s.title} aria-label={s.title} aria-current={i === scene} onClick={() => { setPlaying(false); go(i); }} className="group flex h-9 flex-1 items-center">
               <span className={`h-[3px] w-full overflow-hidden transition-colors ${i < scene ? "bg-accent" : "bg-faint group-hover:bg-muted"}`}>
