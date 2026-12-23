@@ -6,7 +6,7 @@ import { STATES, type Category, type Deputy, type DeputyYear, type Overview } fr
 import { useSettings } from "@/lib/settings";
 import { Photo } from "./Deputies";
 import { useTween } from "./motion";
-import { Key, Rows, Tooltip, useWidth } from "./ui";
+import { Close, Key, Rows, Tooltip, useWidth, useScale } from "./ui";
 
 export function Profile({ deputy, year, gap, data, medians, onClose }: {
   deputy: Deputy; year: string; gap: number | null; data: Overview; medians: (number | null)[]; onClose: () => void;
@@ -44,9 +44,7 @@ export function Profile({ deputy, year, gap, data, medians, onClose }: {
             <h2 className="text-[length:calc(22*var(--u))] leading-tight font-semibold tracking-[-0.015em]">{deputy.n}</h2>
             <p className="mt-1 text-[length:calc(14*var(--u))] text-muted">{deputy.p} · {deputy.uf ? STATES[deputy.uf] : ""} · {year}</p>
           </div>
-          <button type="button" onClick={() => dialog.current?.close()} className="rounded-md border border-line px-3 py-1.5 text-[length:calc(13*var(--u))] hover:bg-page">
-            {t("Fechar", "Close")}
-          </button>
+          <Close onClick={() => dialog.current?.close()} />
         </header>
 
         <dl className="my-7 grid grid-cols-3 gap-4 border-y border-line py-4">
@@ -113,7 +111,7 @@ function Months({ values, medians }: { values: number[]; medians: (number | null
   const [ref, width] = useWidth<HTMLDivElement>(536);
   const [active, setActive] = useState<number | null>(null);
   const grown = useTween(values, { duration: 1000 });
-  const height = 200, left = 68, bottom = 24;
+  const k = useScale(), height = 200 * k, left = 68 * k, bottom = 24 * k;
   const x = scaleBand(values.map((_, i) => i), [left, width]).padding(0.3);
   const size = Math.min(24, x.bandwidth());
   const y = scaleLinear([Math.min(0, ...values), Math.max(1, ...values, ...medians.map((m) => m ?? 0))], [height - bottom, 8]).nice(3);

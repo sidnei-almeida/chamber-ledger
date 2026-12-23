@@ -145,6 +145,16 @@ function Icon({ d }: { d: string }) {
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }
 
+/** The corner button of whatever opens over the page. Its cross lines up with the content's edge. */
+export function Close({ onClick }: { onClick: () => void }) {
+  const { t } = useSettings();
+  return (
+    <button type="button" onClick={onClick} aria-label={t("Fechar", "Close")} className="-mt-1 -mr-2 shrink-0 rounded-md p-2 text-muted transition-colors hover:text-ink">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="size-[calc(14*var(--u))]" aria-hidden><path d="m2 2 10 10M12 2 2 12" /></svg>
+    </button>
+  );
+}
+
 export type Detail = { name: string; value: string; color?: string; strong?: boolean };
 
 /**

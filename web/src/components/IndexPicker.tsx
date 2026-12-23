@@ -6,7 +6,7 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSettings } from "@/lib/settings";
 import { Count, useEntrance, useTween } from "./motion";
-import { Fade, useScale, useSize } from "./ui";
+import { Close, Fade, useScale, useSize } from "./ui";
 
 /** `values`: what R$ 100 from the first month were worth in each month since, up to the last published one. */
 export type IndexOption<T> = { value: T; name: string; title: string; source: string; text: string; values: number[] };
@@ -69,9 +69,7 @@ function Choices<T extends string>({ value, options, from, onChange, close }: Pr
             {i === null ? <Count value={amount} format={money} /> : money(amount)}
           </p>
         </div>
-        <button type="button" onClick={close} aria-label={t("Fechar", "Close")} className="-mt-1 -mr-2 rounded-md p-2 text-muted transition-colors hover:text-ink">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="m2 2 10 10M12 2 2 12" /></svg>
-        </button>
+        <Close onClick={close} />
       </header>
       <Paths options={options} shown={shown} from={from} at={i} onPoint={setAt} />
       <div role="group" aria-label={t("Medidas", "Measures")} onPointerLeave={() => setPreview(null)} className="grid grid-cols-3 gap-px border-y border-line bg-line sm:grid-cols-6">
