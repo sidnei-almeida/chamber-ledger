@@ -236,9 +236,9 @@ export function Prices({ real, caption, nominal, adjusted, onChange, children }:
           </button>
         ))}
       </div>
-      <div className="border-l border-line pl-3.5">{children}</div>
       {/* Short screens need its room for the choice of index. */}
-      <p className="mt-2 text-[length:calc(11.5*var(--u))] leading-snug text-muted lg:[@media(max-height:800px)]:hidden">{caption}</p>
+      <p className="mt-2.5 text-[length:calc(12*var(--u))] leading-snug text-muted lg:[@media(max-height:800px)]:hidden">{caption}</p>
+      <div className="lg:[@media(max-height:800px)]:mt-1.5">{children}</div>
     </div>
   );
 }

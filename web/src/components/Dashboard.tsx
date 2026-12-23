@@ -117,7 +117,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
         <Prices
           real={real} onChange={(on) => update({ prices: on ? "real" : null })}
           nominal={compact(average(sample, false))} adjusted={compact(average(sample, true))}
-          caption={t(`Gasto médio por mês em ${sample}, sem e com a correção`, `Average month in ${sample}, before and after the adjustment`)}
+          caption={t(`Média por mês em ${sample}`, `Monthly average in ${sample}`)}
         >{picker}</Prices>
       ) : picker}
     </>
