@@ -1,17 +1,20 @@
 """Clean Parquet and the dashboard's files -> Postgres, writing only the rows that changed.
 
-Usage: uv run --env-file .env python -m pipeline.load
+Usage: uv run --env-file .env python -m pipeline.load            the Chamber, every day
+       uv run --env-file .env python -m pipeline.load executive  the federal government, every week
 """
 
 import hashlib
+import json
 import os
+import sys
 from pathlib import Path
 
 import polars as pl
 import psycopg
 
 from pipeline.clean import CLEAN
-from pipeline.export import OUT
+from pipeline.export import OUT, WEEKLY
 
 FIRST_DETAIL_YEAR = 2023
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -53,7 +56,7 @@ def tables() -> dict[str, pl.DataFrame]:
     )
     # The dashboard reads these, so it changes together with the tables that the questions use.
     files = pl.DataFrame(
-        [(str(path.relative_to(OUT)), path.read_text()) for path in sorted(OUT.rglob("*.json"))],
+        [(str(path.relative_to(OUT)), path.read_text()) for path in sorted(OUT.rglob("*.json")) if path.name != WEEKLY],
         schema={"path": pl.String, "content": pl.String}, orient="row",
     )
     if files.filter(pl.col("path") == "overview.json").is_empty():
@@ -83,8 +86,29 @@ def upsert(cursor: psycopg.Cursor, table: str, data: pl.DataFrame) -> int:
 
 def delete_missing(cursor: psycopg.Cursor, table: str) -> int:
     same = " and ".join(f"n.{k} = {table}.{k}" for k in TABLES[table])
-    cursor.execute(f"delete from {table} where not exists (select from new_{table} n where {same})")
+    kept = f"path <> '{WEEKLY}' and " if table == "site_files" else ""
+    cursor.execute(f"delete from {table} where {kept}not exists (select from new_{table} n where {same})")
     return cursor.rowcount
+
+
+def shrunk(old: dict, new: dict) -> bool:
+    """Whether settled months lost money. Late accounts only add to them, so the source would be broken."""
+    settled = len(old["travel"]) - 12
+    return sum(new["travel"][:settled]) < sum(old["travel"][:settled]) * (1 - MAX_REMOVED)
+
+
+def load_executive() -> None:
+    content = (OUT / WEEKLY).read_text()
+    with psycopg.connect(os.environ["NEON_URL"]) as connection, connection.cursor() as cursor:
+        cursor.execute("select content from site_files where path = %s", (WEEKLY,))
+        old = cursor.fetchone()
+        if old and shrunk(json.loads(old[0]), json.loads(content)):
+            raise ValueError("past months of federal travel would shrink; nothing was changed")
+        cursor.execute(
+            "insert into site_files (path, content) values (%s, %s) on conflict (path) do update set content = excluded.content",
+            (WEEKLY, content),
+        )
+    print(f"written: {WEEKLY}")
 
 
 def main() -> None:
@@ -108,4 +132,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    load_executive() if sys.argv[1:] == ["executive"] else main()

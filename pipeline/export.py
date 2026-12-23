@@ -12,11 +12,20 @@ import polars as pl
 
 from pipeline.ceiling import summary as ceiling_summary
 from pipeline.clean import CLEAN, ROOT, TODAY
-from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, chamber_totals, forecast_total, scores
+from pipeline.forecast import (
+    HORIZONS,
+    LAST_COMPLETE,
+    backtest,
+    chamber_totals,
+    forecast_total,
+    scores,
+)
 from pipeline.pandemic import summary as pandemic_summary
 from pipeline.prices import DEFAULT, FIRST, SERIES, price_factors
 
 OUT = ROOT / "data" / "site"
+# Written by pipeline.executive once a week. The daily run must leave it where it is.
+WEEKLY = "executive.json"
 # 2009 is left out: deputies only started to use the allowance as we know it during that year.
 # A year enters with its third complete month: averages over fewer say little.
 DETAIL_YEARS = range(2010, (LAST_COMPLETE - 2) // 12 + 1)
@@ -226,7 +235,11 @@ def forecasts(data: pl.DataFrame) -> tuple[list[dict], list[dict]]:
 
 
 def main() -> None:
-    shutil.rmtree(OUT, ignore_errors=True)
+    for path in OUT.glob("*"):
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.name != WEEKLY:
+            path.unlink()
     data = load()
     recent = data.filter(pl.col("year").is_in(list(DETAIL_YEARS)))
     future, accuracy = forecasts(data)
