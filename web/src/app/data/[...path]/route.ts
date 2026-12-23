@@ -1,8 +1,8 @@
 import { published } from "@/lib/published";
 
-const FILES = /^(years\/\d{4}|deputies\/\d{1,9})\.json$/;
+const FILES = /^(executive|years\/\d{4}|deputies\/\d{1,9})\.json$/;
 
-/** The details that the dashboard loads when a reader opens a year or a deputy. */
+/** The details that the dashboard loads when a reader opens a year, a deputy or the federal government. */
 export async function GET(_: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const path = (await params).path.join("/");
   if (!FILES.test(path)) return Response.json({ error: "not found" }, { status: 404 });

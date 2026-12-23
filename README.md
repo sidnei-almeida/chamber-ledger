@@ -146,6 +146,24 @@ The agent is the part still in progress: in its last partial evaluation, before 
 
 The "Presidents" view compares two terms in today's money, using only the months that both have and one name for each kind of expense. It is **not the president's spending**: the money is spent by deputies of every party, and the term only marks the period.
 
+### What each government spends
+
+The same view has a second side, with the president's own government: travel, ministers and the Presidency's cards, from the [Transparency Portal](https://portaldatransparencia.gov.br) ([`pipeline/executive.py`](pipeline/executive.py)). A [weekly job](.github/workflows/update-executive.yml) reads 2 GB of files. It runs apart from the daily one, so a failure there never stops the Chamber's data.
+
+- **Only what can be compared.** The armed forces and the foreign ministry joined the travel system between 2015 and 2021. With them, the total would grow without anyone travelling more, so it leaves them out.
+- **Travel starts in 2014.** Earlier files exist, but are nearly empty. Ministers can only be told apart from 2019 on.
+- **Cards follow the purchase, not the bill.** January 2023's file holds December 2022's spending, of another president.
+- **Not included:** Air Force flights, which have no published price, and trips of over 90 days.
+
+A trip is published only after its accounts are settled, so the last months are a forecast: the recent pace, with the season taken out and put back. Months from 2018 to 2026, without the pandemic, predicted from earlier ones only:
+
+| Error of the monthly total (WAPE) | 1 month | 2 months | 3 months | 4 months |
+|:--|:--:|:--:|:--:|:--:|
+| Repeat the same month of the year before | 23.3% | 23.3% | 23.3% | 23.3% |
+| **Recent pace and season** | **12.1%** | **14.1%** | **15.3%** | **16.4%** |
+
+Gradient boosting by ministry and ridge regression were tried on a first version of the series, and each did worse than this simpler method. The average of all three gained one to two points, too little to keep two more models.
+
 ## Run it
 
 Requires [uv](https://docs.astral.sh/uv/) and Node.js 22 or later.
@@ -154,12 +172,13 @@ Requires [uv](https://docs.astral.sh/uv/) and Node.js 22 or later.
 uv run python -m pipeline.clean      # download and clean every year (about 170 MB)
 uv run python -m pipeline.forecast   # reproduce the forecast
 uv run python -m pipeline.export     # write the dashboard's data files
+uv run python -m pipeline.executive  # the federal government (about 2 GB)
 uv run pytest
 
 cd web && npm install && npm run dev # http://localhost:3000
 ```
 
-Without a database, the dashboard shows the files that `pipeline.export` wrote on your computer.
+Without a database, the dashboard shows the files that `pipeline.export` and `pipeline.executive` wrote on your computer.
 
 <details>
 <summary><b>Notebooks, experiments, database and agent</b></summary>
@@ -178,6 +197,7 @@ python -m research.sequence_models gru
 
 # Database: copy .env.example to .env and set NEON_URL
 uv run --env-file .env python -m pipeline.load
+uv run --env-file .env python -m pipeline.load executive
 ```
 
 The agent reads `NEON_URL` and `GROQ_API_KEY` from `web/.env.local`. Without `GROQ_API_KEY`, or with `AI_OFF=1`, the suggested questions still work. In `web`, `npm test` checks the queries against the database, and `npm run eval` tests the agent's answers.
@@ -190,7 +210,7 @@ The agent reads `NEON_URL` and `GROQ_API_KEY` from `web/.env.local`. Without `GR
 
 | Folder | What is in it |
 |:--|:--|
-| [`pipeline/`](pipeline) | Cleaning, ceilings, forecast, pandemic estimate, database load and export |
+| [`pipeline/`](pipeline) | Cleaning, ceilings, forecast, pandemic estimate, federal government, database load and export |
 | [`notebooks/`](notebooks) | The analysis, step by step |
 | [`research/`](research) | Experiments that did not make it into the model, with their results |
 | [`web/`](web) | The dashboard and the question agent |

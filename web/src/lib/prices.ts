@@ -39,6 +39,12 @@ export const INDEX_TEXTS: Record<Index, { title: Text; source: Text; text: Text 
 const at = (year: number, month: number) => (year - 2009) * 12 + month - 1;
 const factorsOf = (data: Overview, index: Index) => data.prices.find((p) => p.key === index)!.factors;
 
+/** What brings an amount from a month, counted as year × 12 + month − 1, to today's money. */
+export function toToday(data: Overview, index: Index) {
+  const factors = factorsOf(data, index);
+  return (month: number) => factors[month - 2009 * 12] ?? 1;
+}
+
 /** What R$ 100 from January of `year` were worth in each month since, up to the last published one. */
 export function growthOf(data: Overview, index: Index, year: number) {
   const factors = factorsOf(data, index), first = at(year, 1);

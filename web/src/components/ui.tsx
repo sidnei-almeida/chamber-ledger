@@ -45,14 +45,14 @@ export function Fade({ id, color, from = 0.42 }: { id: string; color: string; fr
 }
 
 /** Names, a rail with the value as a point of light, and the amount. */
-export function Rows({ items, className = "" }: { items: { key: string; name: string; value: number; text: string; hint?: string; rank?: number }[]; className?: string }) {
+export function Rows({ items, className = "" }: { items: { key: string; name: string; detail?: string; value: number; text: string; hint?: string; rank?: number }[]; className?: string }) {
   const largest = Math.max(...items.map((item) => Math.abs(item.value)), 1);
   const arrived = useEntrance(50) > 0;
   return (
     <ul className={`flex min-h-0 flex-1 flex-col ${className}`}>
       {items.map((item, i) => (
         <li key={item.key} data-hint={item.hint} className="group grid min-h-[calc(21*var(--u))] flex-1 grid-cols-[minmax(0,48%)_1fr_auto] items-center gap-x-[calc(12*var(--u))] text-[length:calc(13*var(--u))] leading-none">
-          <span className="truncate py-0.5">{item.rank && <span className="mr-2.5 inline-block w-[calc(16*var(--u))] text-right text-muted">{item.rank}</span>}{item.name}</span>
+          <span className="truncate py-0.5">{item.rank && <span className="mr-2.5 inline-block w-[calc(16*var(--u))] text-right text-muted">{item.rank}</span>}{item.name}{item.detail && <span className="mt-[calc(3*var(--u))] block truncate py-0.5 text-[length:calc(11.5*var(--u))] text-muted">{item.detail}</span>}</span>
           <span className="relative mr-1.5 h-px bg-line">
             <span
               className="absolute -top-px left-0 h-[3px] rounded-full bg-linear-to-r from-accent/15 to-light transition-[width] duration-1000 ease-[cubic-bezier(0.2,0.8,0.2,1)]"

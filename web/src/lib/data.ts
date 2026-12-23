@@ -54,6 +54,34 @@ export type DeputyYear = {
   top: { d: string | null; c: string; s: string | null; v: number; u: string | null }[];
 };
 
+/** Federal travel and cards, from `pipeline.executive`. Months are counted from `first`, at the prices of the time. */
+export type Executive = {
+  generated: string;
+  first: [number, number];
+  lastComplete: [number, number];
+  travel: number[];
+  trips: number[];
+  forecast: Forecast[];
+  accuracy: { horizon: number; naive: number; model: number }[];
+  ministries: { pt: string; en: string; values: number[] }[];
+  /** Each trip entry: month counted from `first`, amount and number of trips. */
+  ministers: { n: string; pt: string; en: string; trips: [number, number, number][] }[];
+  /** A month that was not published is null. */
+  cards: { first: [number, number] } & Record<"secret" | "office" | "abin" | "security" | "vice", (number | null)[]>;
+};
+export const monthOf = ([year, month]: [number, number]) => year * 12 + month - 1;
+/** Who held the presidency from each month on. Temer took over on 12 May 2016. */
+const GOVERNMENTS: [string, number][] = [
+  ["Dilma 1", monthOf([2011, 1])], ["Dilma 2", monthOf([2015, 1])], ["Temer", monthOf([2016, 5])], ["Bolsonaro", monthOf([2019, 1])], ["Lula 3", monthOf([2023, 1])],
+];
+export type Government = { name: string; from: number; to: number };
+/** The presidencies between two months, both included. Terms that are not in the list yet go by their years. */
+export function governmentsIn(first: number, last: number): Government[] {
+  const all = [...GOVERNMENTS];
+  for (let year = 2027; monthOf([year, 1]) <= last; year += 4) all.push([presidentOf(year), monthOf([year, 1])]);
+  return all.map(([name, from], i) => ({ name, from: Math.max(first, from), to: Math.min(last, (all[i + 1]?.[1] ?? Infinity) - 1) })).filter((g) => g.from <= g.to);
+}
+
 /** The newest year with deputy detail. In the first months of a year it is still the one before. */
 export const newestOf = (data: Overview) => Math.max(...Object.keys(data.deputies).map(Number));
 /** Years with deputy detail, oldest first. */
