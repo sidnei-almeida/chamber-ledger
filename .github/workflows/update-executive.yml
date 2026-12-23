@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "41 11 * * 1,3"
   workflow_dispatch:
+    inputs:
+      load:
+        description: Write the result to the database
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ jobs:
       - name: Download, add up and forecast
         run: uv run --no-sync python -m pipeline.executive
       - name: Load the database
+        if: github.event_name == 'schedule' || inputs.load
         run: uv run --no-sync python -m pipeline.load executive
         env:
           NEON_URL: ${{ secrets.NEON_URL }}
