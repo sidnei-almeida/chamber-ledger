@@ -93,6 +93,12 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
   const average = (y: number, adjusted: boolean) => { const list = amounts(y, adjusted); return list.reduce((sum, v) => sum + v, 0) / list.length; };
   // The cycle covers every year, so its example is the first full one, where inflation weighs most.
   const sample = byYear ? Number(year) : 2010;
+  const picker = byIndex && (
+    <IndexPicker<Index>
+      value={index} onChange={(key) => chooseIndex(key, byPrice ? { prices: "real" } : {})}
+      from={2010} options={INDEXES.map((key) => { const { title, source, text } = INDEX_TEXTS[key]; return { value: key, name: INDEX_NAMES[key], title: t(...title), source: t(...source), text: t(...text), values: growthOf(original, key, 2010) }; })}
+    />
+  );
   const filters = (
     <>
       {byYear && (
@@ -107,21 +113,13 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
           {failed && <p role="alert" className="-mt-3 text-[length:calc(12*var(--u))] text-ink">{t(`Não foi possível abrir ${requested}. A tela ainda mostra ${year}.`, `${requested} could not be opened. The page still shows ${year}.`)}</p>}
         </div>
       )}
-      {byIndex && (
-        <div className="min-w-0 flex-1">
-          {byPrice && (
-            <Prices
-              real={real} onChange={(on) => update({ prices: on ? "real" : null })}
-              nominal={compact(average(sample, false))} adjusted={compact(average(sample, true))}
-              caption={t(`Gasto médio por mês em ${sample}, sem e com a correção`, `Average month in ${sample}, before and after the adjustment`)}
-            />
-          )}
-          <IndexPicker<Index>
-            value={index} onChange={(key) => chooseIndex(key, byPrice ? { prices: "real" } : {})}
-            from={2010} options={INDEXES.map((key) => { const { title, source, text } = INDEX_TEXTS[key]; return { value: key, name: INDEX_NAMES[key], title: t(...title), source: t(...source), text: t(...text), values: growthOf(original, key, 2010) }; })}
-          />
-        </div>
-      )}
+      {byPrice ? (
+        <Prices
+          real={real} onChange={(on) => update({ prices: on ? "real" : null })}
+          nominal={compact(average(sample, false))} adjusted={compact(average(sample, true))}
+          caption={t(`Gasto médio por mês em ${sample}, sem e com a correção`, `Average month in ${sample}, before and after the adjustment`)}
+        >{picker}</Prices>
+      ) : picker}
     </>
   );
   const count = (match: (d: Ranked) => boolean) => String(list.filter(match).length);
@@ -157,7 +155,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
               </button>
             ))}
           </nav>
-          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden [@media(max-height:800px)]:gap-3 [@media(max-height:800px)]:pt-2 [@media(max-height:800px)]:pb-3">{filters}</div>
+          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden [@media(max-height:800px)]:gap-3 [@media(max-height:800px)]:pt-2 [@media(max-height:800px)]:pb-2.5">{filters}</div>
         </div>
         <div className="shrink-0 px-5 pb-5 max-lg:hidden">
           <div className="border-t border-line pt-4 text-[length:calc(12*var(--u))] leading-relaxed text-muted">

@@ -142,10 +142,11 @@ export function YearPicker({ value, years, onChange }: { value: string; years: Y
   const box = useRef<HTMLDivElement>(null);
   const wheel = useRef({ travel: 0, time: 0 });
   const swipe = useRef<{ x: number; at: number; moved: boolean } | null>(null);
-  const largest = Math.max(...years.flatMap((y) => y.months));
   const at = years.findIndex((y) => y.year === value);
   // At both ends the row stops, so that there is never an empty place.
   const first = Math.min(years.length - IN_VIEW, Math.max(0, at - (IN_VIEW >> 1)));
+  // Only the years in view share a scale: in today's money, 2010 can be several times 2026.
+  const largest = Math.max(...years.slice(first, first + IN_VIEW).flatMap((y) => y.months));
   const go = (to: number) => { const next = years[Math.min(years.length - 1, Math.max(0, to))]; if (next.year !== value) onChange(next.year); };
 
   useEffect(() => {
@@ -201,7 +202,7 @@ export function YearPicker({ value, years, onChange }: { value: string; years: Y
                 <span className="flex h-[calc(34*var(--u))] items-end gap-px">
                   {y.months.map((amount, m) => (
                     <span
-                      key={m} className={`min-w-0 flex-1 rounded-t-[1px] transition-[background] duration-300 ${on ? "bg-light" : "bg-faint group-hover:bg-muted"}`}
+                      key={m} className={`min-w-0 flex-1 rounded-t-[1px] transition-[background,height] duration-300 ${on ? "bg-light" : "bg-faint group-hover:bg-muted"}`}
                       style={{ height: `${(100 * amount) / largest}%`, transitionDelay: `${on ? m * 18 : 0}ms` }}
                     />
                   ))}
@@ -221,7 +222,7 @@ export function YearPicker({ value, years, onChange }: { value: string; years: Y
 }
 
 /** The same spending in both kinds of money. The mark slides to the one in use. */
-export function Prices({ real, caption, nominal, adjusted, onChange }: { real: boolean; caption: string; nominal: string; adjusted: string; onChange: (real: boolean) => void }) {
+export function Prices({ real, caption, nominal, adjusted, onChange, children }: { real: boolean; caption: string; nominal: string; adjusted: string; onChange: (real: boolean) => void; children: React.ReactNode }) {
   const { t } = useSettings();
   const options: [boolean, string, string][] = [[false, t("Na época", "Back then"), nominal], [true, t("Em dinheiro de hoje", "In today's money"), adjusted]];
   return (
@@ -235,6 +236,7 @@ export function Prices({ real, caption, nominal, adjusted, onChange }: { real: b
           </button>
         ))}
       </div>
+      {children}
       {/* Short screens need its room for the choice of index. */}
       <p className="mt-2 text-[length:calc(11.5*var(--u))] leading-snug text-muted lg:[@media(max-height:800px)]:hidden">{caption}</p>
     </div>
