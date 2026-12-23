@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { median, newestOf, presidentOf, STATES, termOf, yearsOf, type Deputy, type Overview, type YearDetail } from "@/lib/data";
-import { adjustDeputies, adjustOverview, INDEX_NAMES, INDEX_TEXTS, INDEXES, worthToday, type Index } from "@/lib/prices";
+import { adjustDeputies, adjustOverview, growthOf, INDEX_NAMES, INDEX_TEXTS, INDEXES, type Index } from "@/lib/prices";
 import { SettingsProvider, useIndex, useSettings, useUrlParams, type Lang } from "@/lib/settings";
 import { Ask } from "./Ask";
 import { CeilingUse, PublicityBan } from "./Ceiling";
 import { DeputySwarm, Photo, rank, StateMap, type Ranked } from "./Deputies";
 import { History } from "./History";
+import { IndexPicker } from "./IndexPicker";
 import { Logo } from "./Logo";
 import { Method } from "./Method";
 import { Outlook, TrackRecord } from "./Outlook";
@@ -15,7 +16,7 @@ import { Profile } from "./Profile";
 import { Story } from "./Story";
 import { Terms } from "./Terms";
 import { Count } from "./motion";
-import { Finder, Hints, IndexPicker, Prices, Select, YearPicker } from "./controls";
+import { Finder, Hints, Prices, Select, YearPicker } from "./controls";
 import { Panel, Rows, useScale } from "./ui";
 
 type Params = ReturnType<typeof useUrlParams>;
@@ -64,7 +65,7 @@ function useYear(data: Overview, requested: string) {
 }
 
 function Page({ original, url: [params, update], chooseIndex }: { original: Overview; url: Params; chooseIndex: ReturnType<typeof useIndex>[1] }) {
-  const { t, lang, real, index, date, compact, money } = useSettings();
+  const { t, lang, real, index, date, compact } = useSettings();
   const data = useMemo(() => adjustOverview(original, index), [original, index]);
   const scale = useScale();
   const years = yearsOf(data), newest = String(newestOf(data));
@@ -117,7 +118,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
           )}
           <IndexPicker<Index>
             value={index} onChange={(key) => chooseIndex(key, byPrice ? { prices: "real" } : {})}
-            options={INDEXES.map((key) => ({ value: key, name: INDEX_NAMES[key], text: t(...INDEX_TEXTS[key]), amount: worthToday(original, key, 100), figure: money(worthToday(original, key, 100)) }))}
+            from={2010} options={INDEXES.map((key) => { const { title, source, text } = INDEX_TEXTS[key]; return { value: key, name: INDEX_NAMES[key], title: t(...title), source: t(...source), text: t(...text), values: growthOf(original, key, 2010) }; })}
           />
         </div>
       )}
@@ -156,7 +157,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
               </button>
             ))}
           </nav>
-          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden [@media(max-height:800px)]:gap-4 [@media(max-height:800px)]:pt-3 [@media(max-height:800px)]:pb-4">{filters}</div>
+          <div className="mt-auto flex flex-col gap-6 px-5 pt-6 pb-6 empty:hidden max-lg:hidden [@media(max-height:800px)]:gap-3 [@media(max-height:800px)]:pt-2 [@media(max-height:800px)]:pb-3">{filters}</div>
         </div>
         <div className="shrink-0 px-5 pb-5 max-lg:hidden">
           <div className="border-t border-line pt-4 text-[length:calc(12*var(--u))] leading-relaxed text-muted">

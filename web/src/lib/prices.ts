@@ -6,22 +6,45 @@ export type Index = (typeof INDEXES)[number];
 export const isIndex = (key: string | null): key is Index => INDEXES.includes(key as Index);
 
 export const INDEX_NAMES: Record<Index, string> = { ipca: "IPCA", inpc: "INPC", fipe: "IPC-Fipe", fgv: "IPC-Br", igpm: "IGP-M", m2: "M2" };
+type Text = [string, string];
 /** What each one measures, in Portuguese and English. */
-export const INDEX_TEXTS: Record<Index, [string, string]> = {
-  ipca: ["O índice oficial, do IBGE. Custo de vida das famílias com renda de 1 a 40 salários mínimos.", "The official index, by IBGE. Cost of living of families earning 1 to 40 minimum wages."],
-  inpc: ["Também do IBGE, só com famílias de 1 a 5 salários mínimos.", "Also by IBGE, only for families earning 1 to 5 minimum wages."],
-  fipe: ["Custo de vida na cidade de São Paulo, medido pela Fipe.", "Cost of living in the city of São Paulo, measured by Fipe."],
-  fgv: ["Custo de vida em grandes capitais, medido pela FGV.", "Cost of living in large state capitals, measured by FGV."],
-  igpm: ["Da FGV, com peso maior no atacado. Reage ao dólar e reajusta aluguéis.", "By FGV, mostly wholesale prices. Follows the dollar and is used in rents."],
-  m2: ["Não mede preços, e sim quanto dinheiro existe em notas, contas e aplicações nos bancos. Também sobe quando a economia cresce.", "Not a measure of prices, but of how much money exists in cash, accounts and bank deposits. It also rises when the economy grows."],
+export const INDEX_TEXTS: Record<Index, { title: Text; source: Text; text: Text }> = {
+  ipca: {
+    title: ["Índice Nacional de Preços ao Consumidor Amplo", "Broad National Consumer Price Index"], source: ["IBGE", "IBGE"],
+    text: ["É a inflação oficial do país: o custo de vida das famílias com renda de 1 a 40 salários mínimos.", "The country's official inflation: the cost of living of families earning 1 to 40 minimum wages."],
+  },
+  inpc: {
+    title: ["Índice Nacional de Preços ao Consumidor", "National Consumer Price Index"], source: ["IBGE", "IBGE"],
+    text: ["A mesma pesquisa do IPCA, só com famílias que ganham de 1 a 5 salários mínimos.", "The same survey as IPCA, only for families earning 1 to 5 minimum wages."],
+  },
+  fipe: {
+    title: ["Índice de Preços ao Consumidor da Fipe", "Fipe's Consumer Price Index"], source: ["Fipe", "Fipe"],
+    text: ["Mede o custo de vida na cidade de São Paulo.", "Measures the cost of living in the city of São Paulo."],
+  },
+  fgv: {
+    title: ["Índice de Preços ao Consumidor – Brasil", "Consumer Price Index – Brazil"], source: ["FGV", "FGV"],
+    text: ["Mede o custo de vida em grandes capitais.", "Measures the cost of living in large state capitals."],
+  },
+  igpm: {
+    title: ["Índice Geral de Preços – Mercado", "General Market Price Index"], source: ["FGV", "FGV"],
+    text: ["Dá mais peso aos preços no atacado e por isso reage ao dólar. É usado para reajustar aluguéis.", "Gives more weight to wholesale prices, so it follows the dollar. It is used to adjust rents."],
+  },
+  m2: {
+    title: ["A quantidade de dinheiro no país", "The amount of money in the country"], source: ["Banco Central", "Central Bank"],
+    text: ["Não mede preços, e sim quanto existe em notas, contas e aplicações nos bancos. Também sobe quando a economia cresce.", "Not a measure of prices, but of what exists in cash, accounts and bank deposits. It also rises when the economy grows."],
+  },
 };
 
 /** The files count months from January 2009. */
 const at = (year: number, month: number) => (year - 2009) * 12 + month - 1;
 const factorsOf = (data: Overview, index: Index) => data.prices.find((p) => p.key === index)!.factors;
 
-/** What an amount from January 2010 is worth today. */
-export const worthToday = (data: Overview, index: Index, amount: number) => amount * factorsOf(data, index)[at(2010, 1)];
+/** What R$ 100 from January of `year` were worth in each month since, up to the last published one. */
+export function growthOf(data: Overview, index: Index, year: number) {
+  const factors = factorsOf(data, index), first = at(year, 1);
+  // Months without a published value repeat the last one, which is 1.
+  return factors.slice(first, factors.indexOf(1) + 1).map((factor) => (100 * factors[first]) / factor);
+}
 
 /** The files come adjusted by the default index. This recalculates what is in today's money by another one. */
 export function adjustOverview(data: Overview, index: Index): Overview {
