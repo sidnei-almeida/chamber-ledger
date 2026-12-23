@@ -22,6 +22,12 @@ jobs:
       - run: uv sync --locked --no-dev
       - name: Download, clean and validate
         run: uv run --no-sync python -m pipeline.clean
+      # If the Central Bank does not answer, the run goes on with the last indexes it got.
+      - uses: actions/cache@v6
+        with:
+          path: data/raw/*.json
+          key: price-indexes-${{ github.run_id }}
+          restore-keys: price-indexes-
       - name: Forecast and write the dashboard's files
         run: uv run --no-sync python -m pipeline.export
       - name: Load the database in one transaction

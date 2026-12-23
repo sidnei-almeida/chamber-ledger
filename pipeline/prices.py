@@ -5,6 +5,9 @@ reader choose. IPCA is the default. M2 is not a price index: it is the amount of
 """
 
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 
 import polars as pl
 
@@ -32,12 +35,30 @@ def factors(items: list[dict], level: bool) -> dict[int, float]:
     return {t: index / value for t, value in values.items()}
 
 
+def read(key: str) -> dict[int, float]:
+    """The latest factors. If the download fails or is broken, those of the last good copy."""
+    path, level = RAW / f"{key}.json", key in LEVELS
+    kept = (path.read_bytes(), path.stat().st_mtime) if path.exists() else None
+    before = factors(json.loads(kept[0]), level) if kept else {}
+    try:
+        table = factors(json.loads(refresh(path, URL.format(code=SERIES[key])).read_text()), level)
+        if len(table) < max(1, len(before)):
+            raise ValueError("the index lost months")
+        return table
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
+        if not kept:
+            raise
+        path.write_bytes(kept[0])
+        os.utime(path, (kept[1], kept[1]))
+        print(f"::warning::{key}: using the last good copy, because the new one failed ({error!r})")
+        return before
+
+
 def price_factors() -> pl.DataFrame:
     """One row per month (`t`) and one column per index."""
-    tables = {}
-    for key, code in SERIES.items():
-        path = refresh(RAW / f"{key}.json", URL.format(code=code))
-        tables[key] = factors(json.loads(path.read_text()), key in LEVELS)
+    # All at once, so that a slow answer from the Central Bank does not use up the job's time.
+    with ThreadPoolExecutor(len(SERIES)) as pool:
+        tables = dict(zip(SERIES, pool.map(read, SERIES)))
     # Months without a published value yet are already at current prices.
     last = max(max(table) for table in tables.values()) + 12
     return pl.DataFrame({
