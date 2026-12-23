@@ -7,7 +7,7 @@ import { governmentsIn, monthOf, type Executive, type Government as Term, type O
 import { toToday } from "@/lib/prices";
 import { useSettings, type useUrlParams } from "@/lib/settings";
 import { Segmented } from "./controls";
-import { Count, turn, useEntrance } from "./motion";
+import { Count, useEntrance } from "./motion";
 import { Fade, Key, Panel, Rows, Tooltip, useScale, useSize } from "./ui";
 
 const CHOSEN = "var(--color-light)", OTHER = "var(--color-second)";
@@ -110,7 +110,7 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
             </div>
             <Timeline {...{ points, terms, term, choose, when, highest }} trips={executive.trips} forecast={executive.forecast.map((f) => { const m = monthOf([f.y, f.m]), k = today(m); return { month: m, value: f.v * k, lo: f.lo * k, hi: f.hi * k, received: f.received * k }; })} />
           </Panel>
-          <Cards executive={executive} today={today} chosen={term} />
+          <Cards executive={executive} today={today} chosen={term} when={when} choose={(name) => { const g = terms.find((g) => g.name === name); if (g) choose(g); }} />
         </div>
         <People executive={executive} today={today} term={term} />
       </div>
@@ -173,7 +173,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
             <text x={start - 10 * k} y={y(tick) + 4} textAnchor="end" className="fill-muted text-[length:calc(12*var(--u))]">{compact(tick)}</text>
           </g>
         ))}
-        {yearly.map((year, i) => i % every === 0 && x(year * 12) < width - 26 * k && <text key={year} x={x(year * 12)} y={height - 6} className="fill-muted text-[length:calc(12*var(--u))]">{year}</text>)}
+        {yearly.map((year, i) => i % every === 0 && x(year * 12) < width - 32 * k && <text key={year} x={x(year * 12)} y={height - 6} className="fill-muted text-[length:calc(12*var(--u))]">{year}</text>)}
         <rect x={x(PANDEMIC[0] - 0.5)} y={top} width={x(PANDEMIC[1]) - x(PANDEMIC[0] - 1)} height={height - top - bottom} fill={OTHER} opacity={0.06} />
         <line x1={x(PANDEMIC[0] - 0.5)} x2={x(PANDEMIC[1] + 0.5)} y1={top} y2={top} stroke={OTHER} strokeWidth={2} opacity={0.6} />
         <text x={x(PANDEMIC[0] - 0.5)} y={top - 7 * k} className="fill-muted text-[length:calc(12*var(--u))]">{t("Pandemia", "Pandemic")}</text>
@@ -209,53 +209,140 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
   );
 }
 
-const UNITS = ["office", "abin", "guard"] as const;
-const COLORS = { office: CHOSEN, abin: OTHER, guard: "var(--color-ramp-3)" };
+/** From the ground up: the warm ones together, and the agency on top. */
+const UNITS = ["office", "guard", "abin"] as const;
+type Unit = (typeof UNITS)[number];
+const COLORS: Record<Unit, [string, string]> = { office: ["#f2b651", "#cf8a26"], guard: ["#a06c1c", "#7d5517"], abin: ["#b4c0c5", "#87959b"] };
+type Bill = { month: number; parts: Record<Unit, number>; total: number; secret: number };
 
-/** The Presidency's cards: an average month of each government, split by who paid. */
-function Cards({ executive: { cards }, today, chosen }: { executive: Executive; today: (month: number) => number; chosen: Term }) {
-  const { t, compact, money, percent, month } = useSettings();
-  const p = useEntrance(1500, 500);
+/** The Presidency's cards. Every month since the end of 2012 is a bar, split by who paid. */
+function Cards({ executive: { cards }, today, chosen, choose, when }: {
+  executive: Executive; today: (month: number) => number; chosen: Term; choose: (name: string) => void; when: (month: number, style?: "short" | "long") => string;
+}) {
+  const { t, compact, money, percent } = useSettings();
   const first = monthOf(cards.first), last = first + cards.office.length - 1;
-  const published = cards.office.map((v, i) => (v === null ? null : first + i)).filter((m): m is number => m !== null);
-  const of = (values: (number | null)[], months: number[]) => mean(months.map((m) => (values[m - first] ?? 0) * today(m)));
-  const rows = governmentsIn(first, last).filter((g) => g.to - g.from > 0).map((g) => {
-    const months = published.filter((m) => m >= g.from && m <= g.to);
-    const parts = { office: of(cards.office, months), abin: of(cards.abin, months), guard: of(cards.security, months) + of(cards.vice, months) };
-    const total = parts.office + parts.abin + parts.guard;
-    return { ...g, parts, total, secret: total ? of(cards.secret, months) / total : 0 };
+  const bills = cards.office.map((v, i): Bill | null => {
+    if (v === null) return null;
+    const k = today(first + i), parts = { office: v * k, abin: (cards.abin[i] ?? 0) * k, guard: ((cards.security[i] ?? 0) + (cards.vice[i] ?? 0)) * k };
+    return { month: first + i, parts, total: parts.office + parts.abin + parts.guard, secret: (cards.secret[i] ?? 0) * k };
   });
-  const largest = Math.max(...rows.map((r) => r.total));
+  const rows = governmentsIn(first, last).filter((g) => g.to > g.from).map((g) => {
+    const list = bills.filter((b): b is Bill => b !== null && b.month >= g.from && b.month <= g.to), of = (pick: (b: Bill) => number) => mean(list.map(pick));
+    const total = of((b) => b.total);
+    return { ...g, parts: { office: of((b) => b.parts.office), abin: of((b) => b.parts.abin), guard: of((b) => b.parts.guard) }, total, secret: total ? of((b) => b.secret) / total : 0 };
+  });
   const row = rows.find((r) => r.name === chosen.name) ?? rows[rows.length - 1];
+  const names: Record<Unit, string> = { office: t("Administração da Presidência", "Presidency administration"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança e vice", "Security and vice president") };
   // Rounded down, because 99.97% is not all of it.
-  const secret = percent(Math.floor(1000 * row.secret) / 10);
-  const names = { office: t("Secretaria que atende o presidente", "Office that serves the president"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança e vice", "Security and vice president") };
+  const share = (value: number) => percent(Math.floor(1000 * value) / 10);
   return (
     <Panel
-      title={t(`${secret} do cartão da Presidência no período ${row.name} é sigiloso`, `${secret} of the Presidency's card spending in the ${row.name} years is secret`)}
+      title={t(`${share(row.secret)} do cartão da Presidência no período ${row.name} é sigiloso`, `${share(row.secret)} of the Presidency's card spending in the ${row.name} years is secret`)}
       about={t(
-        `O portal publica o valor, mas não o que foi comprado. A lei permite o sigilo por segurança, e a Abin trabalha quase toda sob ele. São médias por mês da compra, de ${month(cards.first[1], "long")} de ${cards.first[0]} a ${month((last % 12) + 1, "long")} de ${Math.floor(last / 12)}, em dinheiro de hoje.`,
-        `The portal publishes the amount, but not what was bought. The law allows secrecy for security reasons, and almost all of the intelligence agency's spending is under it. These are averages by month of purchase, from ${month(cards.first[1], "long")} ${cards.first[0]} to ${month((last % 12) + 1, "long")} ${Math.floor(last / 12)}, in today's money.`,
+        `Cada barra é um mês de compras, em dinheiro de hoje, de ${when(first, "long")} a ${when(last, "long")}. A Administração da Presidência paga as despesas do presidente e da equipe. O portal publica o valor, mas não o que foi comprado. A lei permite o sigilo por segurança, e a Abin trabalha quase toda sob ele.`,
+        `Each bar is a month of purchases, in today's money, from ${when(first, "long")} to ${when(last, "long")}. The Presidency administration pays for the president and the staff. The portal publishes the amount, but not what was bought. The law allows secrecy for security reasons, and almost all of the intelligence agency's spending is under it.`,
       )}
       table={{
         head: [t("Presidente", "President"), ...UNITS.map((u) => names[u]), t("Total por mês", "Total a month"), t("Sigiloso", "Secret")],
-        rows: rows.map((r) => [r.name, ...UNITS.map((u) => money(r.parts[u])), money(r.total), percent(Math.floor(1000 * r.secret) / 10)]),
+        rows: rows.map((r) => [r.name, ...UNITS.map((u) => money(r.parts[u])), money(r.total), share(r.secret)]),
         values: rows.map((r) => r.total),
       }}
     >
-      <div className="mb-1.5 flex flex-wrap gap-x-5">{UNITS.map((u) => <Key key={u} color={COLORS[u]} shape="box">{names[u]}</Key>)}</div>
-      <ul className="flex min-h-0 flex-1 flex-col">
-        {rows.map((r, i) => (
-          <li key={r.name} className={`grid min-h-[calc(20*var(--u))] flex-1 grid-cols-[calc(76*var(--u))_1fr_auto] items-center gap-x-3 text-[length:calc(13*var(--u))] leading-none transition-colors ${r === row ? "text-ink" : "text-muted"}`}>
-            <span>{r.name}</span>
-            <span className="flex h-[calc(9*var(--u))] gap-[2px]" style={{ width: `${(100 * r.total * turn(p, i, rows.length)) / largest}%` }}>
-              {UNITS.map((u) => <span key={u} data-hint={`${r.name}, ${names[u].toLowerCase()}|${compact(r.parts[u])}`} className="min-w-px transition-opacity duration-500 last:rounded-r-[3px]" style={{ flex: `${r.parts[u]} 0 0`, background: COLORS[u], opacity: r === row ? 1 : 0.5 }} />)}
-            </span>
-            <span className="min-w-[calc(112*var(--u))] text-right font-medium">{compact(r.total)}<span className="font-normal text-muted">{t(" por mês", " a month")}</span></span>
-          </li>
-        ))}
-      </ul>
+      <div className="flex min-h-0 flex-1 gap-x-[calc(28*var(--u))] gap-y-3 max-sm:flex-col">
+        <dl className="grid shrink-0 grid-cols-2 gap-x-5 gap-y-2.5 max-sm:[&>:first-child]:col-span-2 sm:w-[calc(182*var(--u))] sm:gap-y-1.5 sm:grid-cols-1 sm:content-evenly">
+          {UNITS.map((u) => (
+            <div key={u} className="flex flex-col border-l-2 pl-3" style={{ borderColor: COLORS[u][0] }}>
+              <dt className="order-2 mt-1 text-[length:calc(12*var(--u))] leading-tight text-muted">{names[u]}</dt>
+              <dd className="font-display text-[length:calc(25*var(--u))] leading-none font-medium whitespace-nowrap"><Count value={row.parts[u]} format={compact} /></dd>
+            </div>
+          ))}
+        </dl>
+        <Bills {...{ bills, first, rows, row, names, choose, when, share }} />
+      </div>
     </Panel>
+  );
+}
+
+type Holder = Term & { total: number };
+
+function Bills({ bills, first, rows, row, names, choose, when, share }: {
+  bills: (Bill | null)[]; first: number; rows: Holder[]; row: Holder; names: Record<Unit, string>; choose: (name: string) => void; when: (month: number, style?: "short" | "long") => string; share: (value: number) => string;
+}) {
+  const { t, compact } = useSettings();
+  const [ref, width, height] = useSize<HTMLDivElement>([600, 160]);
+  const k = useScale(), arrived = useEntrance(50) > 0;
+  const [active, setActive] = useState<number | null>(null);
+  const narrow = width < 480, top = 6 * k, bottom = 40 * k, gap = 8 * k;
+  // Each government is a block, with some air before the next.
+  const step = (width - gap * (rows.length - 1)) / bills.length, bar = Math.max(1, step - Math.max(1, step * 0.28));
+  const place = (month: number) => (month - first) * step + gap * rows.findIndex((r) => month <= r.to);
+  // Where a short presidency has no room for the currency, the figures beside the chart still show it.
+  const tight = !narrow && Math.min(...rows.map((r) => (r.to - r.from + 1) * step)) < 58 * k;
+  const y = scaleLinear([0, Math.max(...bills.map((b) => b?.total ?? 0))], [height - bottom, top]);
+  const holder = (month: number) => rows.find((r) => month <= r.to)!;
+  const nearest = (px: number) => {
+    const at = rows.findIndex((r) => px < place(r.to) + step + gap / 2), r = rows[at < 0 ? rows.length - 1 : at];
+    return Math.min(r.to, Math.max(r.from, r.from + Math.floor((px - place(r.from)) / step)));
+  };
+  const move = (delta: number) => setActive((m) => Math.min(first + bills.length - 1, Math.max(first, (m ?? (delta > 0 ? first - 1 : first + bills.length)) + delta)));
+  const shown = active === null ? null : bills[active - first];
+  return (
+    <div ref={ref} className="relative min-h-[170px] flex-1 sm:min-h-0">
+      <svg
+        width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block cursor-pointer touch-pan-y"
+        aria-label={t("Gasto do cartão por mês. Use as setas para percorrer os meses.", "Card spending by month. Use the arrow keys to move between months.")}
+        onPointerMove={(e) => setActive(nearest(e.clientX - e.currentTarget.getBoundingClientRect().left))}
+        onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onClick={() => active !== null && choose(holder(active).name)}
+        onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && active !== null) choose(holder(active).name); }}
+      >
+        <defs>
+          {UNITS.map((u) => (
+            <linearGradient key={u} id={`card-${u}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={COLORS[u][0]} /><stop offset="1" stopColor={COLORS[u][1]} /></linearGradient>
+          ))}
+        </defs>
+        {rows.map((r) => {
+          const on = r === row, left = place(r.from), right = place(r.to) + bar;
+          return (
+            <g key={r.name}>
+              <g style={{ filter: on ? "drop-shadow(0 0 7px rgb(242 182 81 / 0.22))" : undefined }}>
+                {bills.slice(r.from - first, r.to - first + 1).map((b, i) => {
+                  if (!b) return null;
+                  let from = 0;
+                  // Lying on each other without a gap, and round only at the top.
+                  const x = place(b.month), ground = height - bottom, crown = y(b.total), round = Math.min(bar / 2, 2.5 * k, ground - crown);
+                  const shape = `M${x},${ground}V${crown + round}q0,${-round} ${round},${-round}h${bar - 2 * round}q${round},0 ${round},${round}V${ground}Z`;
+                  return (
+                    <g key={b.month} className="transition-transform duration-700 ease-[cubic-bezier(0.2,0.8,0.2,1)]" style={{ transform: `scaleY(${arrived ? 1 : 0})`, transformOrigin: `0 ${height - bottom}px`, transitionDelay: `${(r.from - first + i) * 6}ms` }}>
+                      <path d={shape} fill="var(--color-faint)" opacity={0.75} />
+                      <clipPath id={`card-${b.month}`}><path d={shape} /></clipPath>
+                      <g clipPath={`url(#card-${b.month})`} opacity={on ? 1 : 0} className="transition-opacity duration-500" style={{ transitionDelay: `${i * 8}ms` }}>
+                        {UNITS.map((u) => {
+                          const base = y(from), tip = y((from += b.parts[u]));
+                          return base > tip && <rect key={u} x={x} y={tip} width={bar} height={base - tip} fill={`url(#card-${u})`} />;
+                        })}
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+              <line x1={left} x2={right} y1={height - bottom + 5 * k} y2={height - bottom + 5 * k} stroke={on ? CHOSEN : "var(--color-line)"} strokeWidth={on ? 2 : 1} className="transition-[stroke] duration-500" />
+              {(!narrow || on) && (
+                <text x={narrow && left > width / 2 ? right : left} textAnchor={narrow && left > width / 2 ? "end" : "start"} y={height - bottom + 20 * k} className={`text-[length:calc(12*var(--u))] ${on ? "fill-ink font-medium" : "fill-muted"}`}>
+                  {r.name}<tspan x={narrow && left > width / 2 ? right : left} dy={15 * k} className="fill-muted font-normal">{tight ? compact(r.total).replace(/^R\$\s*/, "") : compact(r.total)}</tspan>
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {active !== null && <rect x={place(active) - (step - bar) / 2} y={top} width={step} height={height - top - bottom} fill="var(--color-ink)" opacity={0.12} />}
+      </svg>
+      {active !== null && (
+        <Tooltip
+          x={place(active) + bar / 2} y={(height - bottom) / 2} width={width} title={`${when(active, "long")}, ${holder(active).name}`} figure={shown ? compact(shown.total) : "–"} unit={shown ? undefined : t("ainda não publicado", "not published yet")}
+          details={shown ? [...[...UNITS].reverse().filter((u) => shown.parts[u] > 0).map((u) => ({ name: names[u], value: compact(shown.parts[u]), color: COLORS[u][0] })), { name: t("Sigiloso", "Secret"), value: share(shown.total ? shown.secret / shown.total : 0) }] : []}
+        />
+      )}
+    </div>
   );
 }
 
