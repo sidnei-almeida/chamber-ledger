@@ -3,6 +3,8 @@
 Where Brazil's federal deputies spend their public expense allowance, which expenses
 look unusual, and what to expect next.
 
+**[Open the dashboard](https://chamber-ledger.vercel.app)**
+
 ![The dashboard's overview](docs/overview.png)
 
 > **Status:** in development. The pipeline, the database, the forecasts and the dashboard
