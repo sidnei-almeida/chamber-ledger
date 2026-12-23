@@ -1,4 +1,4 @@
-"""Clean Parquet -> Postgres, writing only the rows that changed.
+"""Clean Parquet and the dashboard's files -> Postgres, writing only the rows that changed.
 
 Usage: uv run --env-file .env python -m pipeline.load
 """
@@ -11,6 +11,7 @@ import polars as pl
 import psycopg
 
 from pipeline.clean import CLEAN
+from pipeline.export import OUT
 
 FIRST_DETAIL_YEAR = 2023
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -21,6 +22,7 @@ TABLES = {
     "deputies": ["id"],
     "monthly_spending": ["deputy_id", "year", "month", "category"],
     "expenses": ["key"],
+    "site_files": ["path"],
 }
 
 
@@ -49,7 +51,14 @@ def tables() -> dict[str, pl.DataFrame]:
         issued_on="issued_on", amount=pl.col("amount"), disallowed=pl.col("disallowed"),
         document_url="document_url",
     )
-    return {"deputies": deputies, "monthly_spending": monthly, "expenses": expenses}
+    # The dashboard reads these, so it changes together with the tables that the questions use.
+    files = pl.DataFrame(
+        [(str(path.relative_to(OUT)), path.read_text()) for path in sorted(OUT.rglob("*.json"))],
+        schema={"path": pl.String, "content": pl.String}, orient="row",
+    )
+    if files.filter(pl.col("path") == "overview.json").is_empty():
+        raise FileNotFoundError("run pipeline.export first")
+    return {"deputies": deputies, "monthly_spending": monthly, "expenses": expenses, "site_files": files}
 
 
 def stage(cursor: psycopg.Cursor, table: str, data: pl.DataFrame) -> None:

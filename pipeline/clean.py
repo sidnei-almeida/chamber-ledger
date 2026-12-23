@@ -1,13 +1,21 @@
 """Raw yearly CSVs -> clean Parquet.
 
+The source changes every day, for old years too. Each run asks it for the files that are newer
+than the local ones.
+
 Usage: uv run python -m pipeline.clean [year ...]
 """
 
 import io
+import os
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
 
 import polars as pl
@@ -16,7 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 CLEAN = ROOT / "data" / "clean"
 URL = "https://www.camara.leg.br/cotas/Ano-{year}.csv.zip"
-YEARS = range(2009, 2027)
+# AS_OF=2026-12-22 runs the pipeline as if it were that day.
+TODAY = date.fromisoformat(os.environ.get("AS_OF") or date.today().isoformat())
+YEARS = range(2009, TODAY.year + 1)
 
 # The source stores ordinary expenses as negative numbers, but these categories as
 # positive ones. In the clean data, spending is always positive and refunds negative.
@@ -28,12 +38,32 @@ POSITIVE_IN_SOURCE = r"^(PASSAGEM AÉREA - (SIGEPA|RPA|MISSÃO OFICIAL)|COMPLEME
 CPF = r"(^|\D)(?:\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}|\d{9,13}|000\d{11})(\D|$)"
 
 
-def download(year: int) -> Path:
-    path = RAW / f"{year}.zip"
-    if not path.exists():
-        RAW.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(URL.format(year=year), timeout=120) as response:
-            path.write_bytes(response.read())
+def refresh(path: Path, url: str, attempts: int = 4) -> Path:
+    """Downloads `url`, unless the local copy is already the latest one."""
+    request = urllib.request.Request(url)
+    if path.exists():
+        request.add_header("If-Modified-Since", formatdate(path.stat().st_mtime, usegmt=True))
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                content, modified = response.read(), response.headers["Last-Modified"]
+            break
+        except urllib.error.HTTPError as error:
+            if error.code == 304:
+                return path
+            if error.code < 500 or attempt == attempts:
+                raise
+        except OSError:
+            if attempt == attempts:
+                raise
+        time.sleep(5 * 2**attempt)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".part")
+    partial.write_bytes(content)
+    if modified:
+        stamp = parsedate_to_datetime(modified).timestamp()
+        os.utime(partial, (stamp, stamp))
+    partial.replace(path)
     return path
 
 
@@ -113,7 +143,15 @@ def validate(raw: pl.DataFrame, data: pl.DataFrame, year: int) -> None:
 
 
 def run(year: int) -> str:
-    raw = read_raw(download(year))
+    try:
+        raw = read_raw(refresh(RAW / f"{year}.zip", URL.format(year=year)))
+    except urllib.error.HTTPError as error:
+        # In the first days of January the new year has no file yet.
+        if error.code == 404 and year == TODAY.year and TODAY.month == 1:
+            return f"{year}: not published yet"
+        raise
+    if raw.is_empty() and year == TODAY.year:
+        return f"{year}: no expenses yet"
     data = clean(raw)
     validate(raw, data, year)
     CLEAN.mkdir(parents=True, exist_ok=True)

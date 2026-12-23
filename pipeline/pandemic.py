@@ -11,7 +11,7 @@ Usage: uv run python -m pipeline.pandemic
 import polars as pl
 
 from pipeline.clean import CLEAN
-from pipeline.forecast import fit_predict, monthly_panel
+from pipeline.forecast import add_newcomers, fit_predict, monthly_panel, newcomers
 
 PANDEMIC_YEAR = 2020
 # No general election, no new term, and no recovery from the pandemic.
@@ -24,10 +24,12 @@ def expected_months(years: tuple[int, ...]) -> dict[int, dict[int, float]]:
     result: dict[int, dict[int, float]] = {year: {} for year in years}
     for horizon in range(1, 11):
         panel = monthly_panel(horizon)
+        outside = newcomers(panel, horizon)
         for year in years:
             target = panel.filter(pl.col("t") == year * 12 + FEBRUARY + horizon)
             train = panel.filter(pl.col("year") < year)
-            result[year][FEBRUARY + horizon + 1] = float(fit_predict(train, target).sum())
+            others = add_newcomers(outside, year).filter(pl.col("t") == year * 12 + FEBRUARY + horizon)
+            result[year][FEBRUARY + horizon + 1] = float(fit_predict(train, target).sum()) + others["newcomers"].item()
     return result
 
 

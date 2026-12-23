@@ -9,11 +9,12 @@ from pathlib import Path
 
 import polars as pl
 
-from pipeline.clean import CLEAN
+from pipeline.clean import CLEAN, TODAY
 
 CEILINGS = Path(__file__).with_name("ceilings.csv")
 PUBLICITY = pl.col("category") == "DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR"
-GENERAL_ELECTIONS = [2010, 2014, 2018, 2022, 2026]
+# An election year counts once its campaign months, July to September, are over.
+GENERAL_ELECTIONS = [y for y in range(2010, TODAY.year + 1, 4) if (y, 10) <= (TODAY.year, TODAY.month)]
 
 
 def monthly_ceilings(first: int, last: int) -> pl.DataFrame:

@@ -1,26 +1,26 @@
-"""Clean Parquet -> the JSON files behind the dashboard.
+"""Clean Parquet -> the JSON files behind the dashboard, which `pipeline.load` publishes.
 
 Usage: uv run python -m pipeline.export
 """
 
 import json
 import re
-import urllib.request
+import shutil
 from collections import defaultdict
-from datetime import date
 
 import polars as pl
 
 from pipeline.ceiling import summary as ceiling_summary
-from pipeline.clean import CLEAN, RAW, ROOT
-from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, forecast_total, scores
+from pipeline.clean import CLEAN, RAW, ROOT, TODAY, refresh
+from pipeline.forecast import HORIZONS, LAST_COMPLETE, backtest, chamber_totals, forecast_total, scores
 from pipeline.pandemic import summary as pandemic_summary
 
-OUT = ROOT / "web" / "public" / "data"
+OUT = ROOT / "data" / "site"
 # 2009 is left out: deputies only started to use the allowance as we know it during that year.
-DETAIL_YEARS = range(2010, 2027)
+# A year enters with its third complete month: averages over fewer say little.
+DETAIL_YEARS = range(2010, (LAST_COMPLETE - 2) // 12 + 1)
 # First year of each presidential term with complete data.
-TERMS = (2011, 2015, 2019, 2023)
+TERMS = range(2011, LAST_COMPLETE // 12 + 1, 4)
 IPCA_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=01/01/2009"
 
 CATEGORIES = {
@@ -44,10 +44,7 @@ OTHER = ("other", "Outras", "Other")
 
 def price_factors() -> pl.DataFrame:
     """Multipliers that bring each month to the prices of the latest published month."""
-    path = RAW / "ipca.json"
-    if not path.exists():
-        with urllib.request.urlopen(IPCA_URL, timeout=60) as response:
-            path.write_bytes(response.read())
+    path = refresh(RAW / "ipca.json", IPCA_URL)
     index, rows = 1.0, []
     for item in json.loads(path.read_text()):
         _, month, year = item["data"].split("/")
@@ -127,7 +124,7 @@ def deputies(data: pl.DataFrame) -> dict[str, list[dict]]:
         .join(months, on=["deputy_id", "year"])
         .rename({"deputy_id": "id"})
         .with_columns(pl.col("n").map_elements(proper, return_dtype=pl.String))
-        .sort("v", descending=True)
+        .sort("v", "id", descending=[True, False])
     )
     return {str(y): table.filter(pl.col("year") == y).drop("year").to_dicts() for y in DETAIL_YEARS}
 
@@ -159,7 +156,7 @@ def state_medians(data: pl.DataFrame) -> dict[str, dict[str, list]]:
 def write(path: str, content) -> None:
     file = OUT / path
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")))
+    file.write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
 
 
 def write_details(data: pl.DataFrame) -> int:
@@ -174,11 +171,12 @@ def write_details(data: pl.DataFrame) -> int:
     for row in people.group_by("deputy_id", "year", "cat").agg(pl.sum("amount").round(0)).to_dicts():
         files[row["deputy_id"]][str(row["year"])].setdefault("cats", {})[row["cat"]] = row["amount"]
 
+    # The same company is written in many ways, so its most common name is shown.
     # Supplier ids are left out: some are the CPF of private individuals.
     suppliers = (
         people.group_by("deputy_id", "year", "supplier_id")
-        .agg(pl.first("supplier"), v=pl.sum("amount").round(0), n=pl.len())
-        .sort("v", descending=True).group_by("deputy_id", "year", maintain_order=True).head(5)
+        .agg(pl.col("supplier").drop_nulls().mode().min(), v=pl.sum("amount").round(0), n=pl.len())
+        .sort("v", "supplier_id", descending=[True, False]).group_by("deputy_id", "year", maintain_order=True).head(5)
     )
     for row in suppliers.to_dicts():
         files[row["deputy_id"]][str(row["year"])].setdefault("suppliers", []).append(
@@ -186,7 +184,7 @@ def write_details(data: pl.DataFrame) -> int:
         )
 
     largest = (
-        people.sort("amount", descending=True).group_by("deputy_id", "year", maintain_order=True).head(5)
+        people.sort("amount", "issued_on", "document_url", descending=[True, False, False]).group_by("deputy_id", "year", maintain_order=True).head(5)
     )
     for row in largest.to_dicts():
         files[row["deputy_id"]][str(row["year"])].setdefault("top", []).append({
@@ -207,13 +205,14 @@ def forecasts(data: pl.DataFrame) -> tuple[list[dict], list[dict]]:
     future, accuracy = [], []
     for horizon in HORIZONS:
         history = backtest(horizon)
-        item = forecast_total(horizon, history)
+        totals = chamber_totals(history, horizon, "model")
+        item = forecast_total(horizon, totals)
         future.append({
             "y": item["year"], "m": item["month"], "v": round(item["value"]),
             "lo": round(item["low"]), "hi": round(item["high"]),
             "received": round(received.get((item["year"], item["month"]), 0)),
         })
-        table = scores(history).filter(pl.col("level") == "total")
+        table = scores(history, totals).filter(pl.col("level") == "total")
         accuracy.append({
             "horizon": horizon,
             **{name: round(table[name].mean(), 1) for name in ("naive", "model")},
@@ -223,6 +222,7 @@ def forecasts(data: pl.DataFrame) -> tuple[list[dict], list[dict]]:
 
 
 def main() -> None:
+    shutil.rmtree(OUT, ignore_errors=True)
     data = load()
     recent = data.filter(pl.col("year").is_in(list(DETAIL_YEARS)))
     future, accuracy = forecasts(data)
@@ -230,7 +230,7 @@ def main() -> None:
     for year, list_ in people.items():
         write(f"years/{year}.json", {"deputies": list_, "stateMedians": medians[year]})
     write("overview.json", {
-        "generated": date.today().isoformat(),
+        "generated": TODAY.isoformat(),
         "lastComplete": [LAST_COMPLETE // 12, LAST_COMPLETE % 12 + 1],
         "rows": data.height,
         "monthly": monthly(data),

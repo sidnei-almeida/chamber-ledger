@@ -35,6 +35,12 @@ create table if not exists expenses (
 );
 create index if not exists expenses_deputy on expenses (deputy_id, year, month);
 
+-- What the dashboard shows, one row per file of `pipeline.export`.
+create table if not exists site_files (
+    path    text primary key,
+    content text not null
+);
+
 create table if not exists loads (
     id        integer generated always as identity primary key,
     loaded_at timestamptz not null default now(),
