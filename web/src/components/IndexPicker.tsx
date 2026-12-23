@@ -32,16 +32,10 @@ export function IndexPicker<T extends string>(props: Props<T>) {
     <>
       <button
         ref={button} type="button" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open}
-        className="group flex w-full items-end justify-between gap-2 border-l border-line py-[calc(5*var(--u))] pl-3.5 text-left focus-visible:-outline-offset-2"
+        className="group flex items-center gap-1.5 py-[calc(3*var(--u))] text-left text-[length:calc(12*var(--u))] whitespace-nowrap text-muted transition-colors hover:text-ink aria-expanded:text-ink"
       >
-        <span className="min-w-0">
-          <span className="block text-[length:calc(12*var(--u))] whitespace-nowrap text-muted transition-colors group-hover:text-ink group-aria-expanded:text-ink">{t("Corrigido pelo", "Adjusted by")}</span>
-          <span className="flex items-center gap-2 font-display text-[length:calc(25*var(--u))] leading-[1.1] font-medium whitespace-nowrap">
-            {chosen.name}
-            <svg width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="shrink-0 text-muted transition-[translate,color] duration-300 group-hover:translate-x-1 group-hover:text-light group-aria-expanded:translate-x-1 group-aria-expanded:text-light" aria-hidden><path d="m1 1 4 4-4 4" /></svg>
-          </span>
-        </span>
-        <Spark values={chosen.values} highest={Math.max(...props.options.flatMap((o) => o.values))} />
+        {t("corrigido pelo", "adjusted by")} {chosen.name}
+        <svg width="5" height="8" viewBox="0 0 5 8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" className="transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden><path d="m1 1 3 3-3 3" /></svg>
       </button>
       <div
         ref={panel} id={id} popover="auto" role="dialog" aria-label={t("Medida da correção", "Measure of the adjustment")}
@@ -52,21 +46,6 @@ export function IndexPicker<T extends string>(props: Props<T>) {
         {open && <Choices {...props} close={() => panel.current?.hidePopover()} />}
       </div>
     </>
-  );
-}
-
-/** The chosen line in miniature, on the same scale for every measure. */
-function Spark({ values, highest }: { values: number[]; highest: number }) {
-  const k = useScale(), width = 50 * k, height = 30 * k;
-  // Twice a year is enough at this size, and one length lets a line turn into another.
-  const shown = useTween(Array.from({ length: 34 }, (_, i) => values[Math.round((i / 33) * (values.length - 1))]), { duration: 900 });
-  const x = scaleLinear([0, 33], [2 * k, width - 4 * k]), y = scaleLinear([100, highest], [height - 3 * k, 4 * k]);
-  return (
-    <svg width={width} height={height} className="mb-0.5 shrink-0 overflow-visible" aria-hidden>
-      <line x1={0} x2={width} y1={height - 0.5} y2={height - 0.5} stroke="var(--color-line)" />
-      <path d={line<number>().x((_, i) => x(i)).y((v) => y(Math.max(100, v))).curve(curveMonotoneX)(shown)!} fill="none" stroke="var(--color-light)" strokeWidth={1.6 * k} strokeLinecap="round" className="opacity-75 transition-opacity group-hover:opacity-100 group-aria-expanded:opacity-100" />
-      <circle cx={x(33)} cy={y(Math.max(100, shown[33]))} r={2.6 * k} fill="var(--color-light)" />
-    </svg>
   );
 }
 
