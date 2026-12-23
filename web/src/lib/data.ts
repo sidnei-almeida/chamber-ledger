@@ -56,7 +56,8 @@ export type DeputyYear = {
 
 /** Federal travel and cards, from `pipeline.executive`. Months are counted from `first`, at the prices of the time. */
 export type Executive = {
-  generated: string;
+  /** The day the portal wrote the files. */
+  updated: string;
   first: [number, number];
   lastComplete: [number, number];
   travel: number[];
@@ -67,7 +68,7 @@ export type Executive = {
   /** Each trip entry: month counted from `first`, amount and number of trips. */
   ministers: { n: string; pt: string; en: string; trips: [number, number, number][] }[];
   /** A month that was not published is null. */
-  cards: { first: [number, number] } & Record<"secret" | "office" | "abin" | "security" | "vice", (number | null)[]>;
+  cards: { first: [number, number] } & Record<"secret" | "office" | "abin" | "security" | "vice" | "other", (number | null)[]>;
 };
 export const monthOf = ([year, month]: [number, number]) => year * 12 + month - 1;
 /** Who held the presidency from each month on. Temer took over on 12 May 2016. */
@@ -87,7 +88,7 @@ export const newestOf = (data: Overview) => Math.max(...Object.keys(data.deputie
 /** Years with deputy detail, oldest first. */
 export const yearsOf = (data: Overview) => Array.from({ length: newestOf(data) - 2009 }, (_, i) => 2010 + i);
 /** Who was president, by the first year of the term. */
-const PRESIDENTS: Record<number, string> = { 2007: "Lula 2", 2011: "Dilma 1", 2015: "Dilma/Temer", 2019: "Bolsonaro", 2023: "Lula 3" };
+const PRESIDENTS: Record<number, string> = { 2007: "Lula 2", 2011: "Dilma 1", 2015: "Dilma/Temer", 2019: "Bolsonaro", 2023: "Lula 3", 2027: "Lula 4" };
 /** A term that is not in the list yet goes by its years. */
 export const presidentOf = (first: number) => PRESIDENTS[first] ?? `${first}–${first + 3}`;
 export const termOf = (year: number) => year - ((year - 2011 + 4) % 4);

@@ -6,7 +6,7 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSettings } from "@/lib/settings";
 import { Count, useEntrance, useTween } from "./motion";
-import { Close, Fade, useScale, useSize } from "./ui";
+import { Close, Fade, pointing, useScale, useSize } from "./ui";
 
 /** `values`: what R$ 100 from the first month were worth in each month since, up to the last published one. */
 export type IndexOption<T> = { value: T; name: string; title: string; source: string; text: string; values: number[] };
@@ -118,8 +118,7 @@ function Paths<T>({ options, shown, from, at, onPoint }: { options: IndexOption<
       <svg
         width={width} height={height} role="img" className="absolute inset-0 block touch-pan-y"
         aria-label={`${shown.name}: ${t(`de R$ 100 em ${from} a ${money(shown.values[shown.values.length - 1])} hoje`, `from R$100 in ${from} to ${money(shown.values[shown.values.length - 1])} today`)}`}
-        onPointerMove={(e) => onPoint(Math.round(Math.min(months - 1, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-        onPointerLeave={() => onPoint(null)}
+        {...pointing((px) => onPoint(Math.round(Math.min(months - 1, Math.max(0, x.invert(px))))), () => onPoint(null))}
       >
         <defs>
           <clipPath id={`${id}-reach`}><rect width={left + (width - left) * p} height={height} /></clipPath>

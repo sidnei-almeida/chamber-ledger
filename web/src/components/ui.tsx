@@ -75,7 +75,7 @@ export function useSize<T extends HTMLElement>(initial: [number, number]) {
 }
 
 /** `values` draws a line under each row, as long as its share of the largest one. */
-type Table = { head: string[]; rows: (string | number)[][]; values?: number[] };
+type Table = { head: string[]; rows: React.ReactNode[][]; values?: number[] };
 
 /** A chart with its title, a table view of the same numbers and, if needed, how to read it. */
 export function Panel({ title, note, about, actions, table, className = "", children }: {
@@ -155,6 +155,25 @@ export function Close({ onClick }: { onClick: () => void }) {
   );
 }
 
+/**
+ * For charts that show what is under the pointer. `at` gets the distance from the left edge. A tap
+ * points too, and what it shows stays until the reader touches something else.
+ */
+export function pointing(at: (px: number) => void, away: () => void) {
+  const point = (e: React.PointerEvent<SVGSVGElement>) => at(e.clientX - e.currentTarget.getBoundingClientRect().left);
+  return {
+    onPointerMove: point,
+    onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => {
+      point(e);
+      const chart = e.currentTarget;
+      if (e.pointerType !== "mouse") document.addEventListener("pointerdown", (next) => { if (!chart.contains(next.target as Node)) away(); }, { once: true, capture: true });
+    },
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === "mouse") away(); },
+    onPointerCancel: away,
+    onBlur: away,
+  };
+}
+
 export type Detail = { name: string; value: string; color?: string; strong?: boolean };
 
 /**
@@ -165,11 +184,13 @@ export function Tooltip({ x, y, width, title, figure, unit, details = [], lead, 
   x: number; y: number; width: number; title: string; figure: string; unit?: string; details?: (Detail | false | null | undefined)[]; lead?: React.ReactNode; children?: React.ReactNode;
 }) {
   const flip = x > width / 2;
+  const beside = Math.round(x);
   const rows = details.filter((d): d is Detail => Boolean(d));
   return (
     <div
       className={`${GLASS} tooltip pointer-events-none absolute top-0 left-0 z-20 w-max max-w-[min(calc(290*var(--u)),80vw)] min-w-[calc(180*var(--u))] text-[length:calc(12.5*var(--u))] leading-snug transition-transform duration-150 ease-out`}
-      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(${flip ? "calc(-100% - 16px)" : "16px"}, -50%)` }}
+      // Percentages are of its own size. On a phone it covers the point rather than leave the chart.
+      style={{ transform: `translate(max(0px, min(${flip ? `${beside - 16}px - 100%` : `${beside + 16}px`}, ${Math.round(width)}px - 100%)), calc(${Math.round(y)}px - 50%))` }}
     >
       <div className="flex items-center gap-3 px-4 pt-3 pb-2.5">
         {lead}

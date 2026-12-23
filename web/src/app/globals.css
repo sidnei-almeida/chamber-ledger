@@ -46,7 +46,11 @@ body { background: var(--color-page); color: var(--color-ink); -webkit-font-smoo
 button, select { cursor: pointer; }
 ::selection { background: var(--color-light); color: var(--color-page); }
 /* In the base layer, so that a field with its own focus style can turn it off. */
-@layer base { :focus-visible { outline: 2px solid var(--color-light); outline-offset: 2px; } }
+@layer base {
+  :focus-visible { outline: 2px solid var(--color-light); outline-offset: 2px; }
+  /* A click on a chart gives it the focus too, but needs no frame. */
+  svg:focus:not(:focus-visible) { outline: none; }
+}
 svg g:focus-visible > rect:first-child { stroke: var(--color-ink); }
 .font-display { font-feature-settings: "lnum"; }
 

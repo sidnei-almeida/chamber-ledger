@@ -2,6 +2,7 @@
 
 Usage: uv run --env-file .env python -m pipeline.load            the Chamber, every day
        uv run --env-file .env python -m pipeline.load executive  the federal government, every week
+       With --force, that one accepts past years that lost money, when the correction is real.
 """
 
 import hashlib
@@ -91,19 +92,47 @@ def delete_missing(cursor: psycopg.Cursor, table: str) -> int:
     return cursor.rowcount
 
 
-def shrunk(old: dict, new: dict) -> bool:
-    """Whether settled months lost money. Late accounts only add to them, so the source would be broken."""
-    settled = len(old["travel"]) - 12
-    return sum(new["travel"][:settled]) < sum(old["travel"][:settled]) * (1 - MAX_REMOVED)
+def by_year(first: int, values: list) -> dict[int, float]:
+    totals: dict[int, float] = {}
+    for month, value in enumerate(values, first):
+        totals[month // 12] = totals.get(month // 12, 0) + (value or 0)
+    return totals
 
 
-def load_executive() -> None:
+def shrunk(old: dict, new: dict) -> list[str]:
+    """What lost money since the last load. Late accounts only add to it, so the source would be broken."""
+    def month(pair: list[int]) -> int:
+        return pair[0] * 12 + pair[1] - 1
+
+    pairs = {name: (month(old["first"]), old[name], new[name]) for name in ("travel", "trips")}
+    # Months that were still filling up count by what had arrived.
+    arrived = {month([f["y"], f["m"]]): f["received"] for f in new["forecast"]}
+    after = new["travel"] + list(arrived.values())
+    pairs["recent travel"] = (month(old["first"]), old["travel"] + [f["received"] for f in old["forecast"]], after)
+    units = [key for key in old["cards"] if key not in ("first", "secret")]
+    pairs["cards"] = (month(old["cards"]["first"]), *(
+        [sum(v or 0 for v in values) for values in zip(*(cards.get(key, []) for key in units), strict=True)]
+        for cards in (old["cards"], new["cards"])
+    ))
+    lost = []
+    for name, (first, before, now) in pairs.items():
+        # Only the months that the old one had. A shorter new one counts as less.
+        now_by_year = by_year(first, now[:len(before)])
+        lost += [
+            f"{name} in {year}" for year, total in by_year(first, before).items()
+            if now_by_year.get(year, 0) < total * (1 - MAX_REMOVED)
+        ]
+    return lost
+
+
+def load_executive(force: bool = False) -> None:
     content = (OUT / WEEKLY).read_text()
     with psycopg.connect(os.environ["NEON_URL"]) as connection, connection.cursor() as cursor:
         cursor.execute("select content from site_files where path = %s", (WEEKLY,))
         old = cursor.fetchone()
-        if old and shrunk(json.loads(old[0]), json.loads(content)):
-            raise ValueError("past months of federal travel would shrink; nothing was changed")
+        lost = shrunk(json.loads(old[0]), json.loads(content)) if old and not force else []
+        if lost:
+            raise ValueError(f"past spending would shrink, so nothing was changed: {', '.join(lost)}")
         cursor.execute(
             "insert into site_files (path, content) values (%s, %s) on conflict (path) do update set content = excluded.content",
             (WEEKLY, content),
@@ -132,4 +161,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    load_executive() if sys.argv[1:] == ["executive"] else main()
+    if sys.argv[1:2] == ["executive"]:
+        load_executive(force="--force" in sys.argv)
+    else:
+        main()

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { presidentOf, type Overview } from "@/lib/data";
 import { useSettings, type useUrlParams } from "@/lib/settings";
 import { Count, turn, useEntrance, useTween } from "./motion";
-import { Key, Panel, Tooltip, useScale, useSize } from "./ui";
+import { Key, Panel, pointing, Tooltip, useScale, useSize } from "./ui";
 
 const LATER = "var(--color-light)", EARLIER = "var(--color-second)";
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
@@ -132,8 +132,7 @@ function Lines({ a, b }: { a: Line; b: Line }) {
       <svg
         width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
         aria-label={t("Gasto por mês do mandato. Use as setas para percorrer os meses.", "Spending by month of the term. Use the arrow keys to move between months.")}
-        onPointerMove={(e) => setActive(Math.round(Math.min(47, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-        onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}
+        {...pointing((px) => setActive(Math.round(Math.min(47, Math.max(0, x.invert(px))))), () => setActive(null))}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); }}
       >
         <defs>

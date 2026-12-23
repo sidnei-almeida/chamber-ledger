@@ -7,7 +7,7 @@ import { isElectionYear, median, type Month, type Overview, type Pandemic } from
 import { useSettings } from "@/lib/settings";
 import { turn, useEntrance, useTween } from "./motion";
 import { Segmented } from "./controls";
-import { Fade, Key, Panel, Tooltip, useScale, useSize } from "./ui";
+import { Fade, Key, Panel, pointing, Tooltip, useScale, useSize } from "./ui";
 
 const RAMP = [1, 2, 3, 4, 5, 6].map((step) => `var(--color-ramp-${step})`);
 type View = "timeline" | "cycle" | "pandemic" | "calendar";
@@ -126,9 +126,7 @@ function Timeline({ points }: { points: Point[] }) {
         <svg
           width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
           aria-label={t("Gasto por mês. Use as setas para percorrer os meses.", "Spending by month. Use the arrow keys to move between months.")}
-          onPointerMove={(e) => { if (done) setActive(Math.round(Math.min(last, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left))))); }}
-          onPointerLeave={() => setActive(null)}
-          onBlur={() => setActive(null)}
+          {...pointing((px) => { if (done) setActive(Math.round(Math.min(last, Math.max(0, x.invert(px))))); }, () => setActive(null))}
           onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); }}
         >
           <defs>
@@ -246,9 +244,7 @@ function Cycle({ points, current }: { points: Point[]; current: number }) {
         <svg
           width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
           aria-label={t("Gasto por mês em anos eleitorais, em índice", "Indexed monthly spending in election years")}
-          onPointerMove={(e) => setActive(Math.round(Math.min(11, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-          onPointerLeave={() => setActive(null)}
-          onBlur={() => setActive(null)}
+          {...pointing((px) => setActive(Math.round(Math.min(11, Math.max(0, x.invert(px))))), () => setActive(null))}
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") setActive((i) => Math.max(0, (i ?? 11) - 1));
             if (e.key === "ArrowRight") setActive((i) => Math.min(11, (i ?? -1) + 1));
@@ -334,9 +330,7 @@ function PandemicYear({ data }: { data: Pandemic }) {
         <svg
           width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
           aria-label={t("Gasto real e esperado em 2020, por mês", "Actual and expected spending in 2020, by month")}
-          onPointerMove={(e) => setActive(Math.round(Math.min(11, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-          onPointerLeave={() => setActive(null)}
-          onBlur={() => setActive(null)}
+          {...pointing((px) => setActive(Math.round(Math.min(11, Math.max(0, x.invert(px))))), () => setActive(null))}
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") setActive((i) => Math.max(0, (i ?? 12) - 1));
             if (e.key === "ArrowRight") setActive((i) => Math.min(11, (i ?? -1) + 1));

@@ -151,16 +151,18 @@ The "Presidents" view compares two terms in today's money, using only the months
 The same view has a second side, with the president's own government: travel, ministers and the Presidency's cards, from the [Transparency Portal](https://portaldatransparencia.gov.br) ([`pipeline/executive.py`](pipeline/executive.py)). A [weekly job](.github/workflows/update-executive.yml) reads 2 GB of files. It runs apart from the daily one, so a failure there never stops the Chamber's data.
 
 - **Only what can be compared.** The armed forces and the foreign ministry joined the travel system between 2015 and 2021. With them, the total would grow without anyone travelling more, so it leaves them out.
-- **Travel starts in 2014.** Earlier files exist, but are nearly empty. Ministers can only be told apart from 2019 on.
+- **Travel starts in 2014.** Earlier files exist, but are nearly empty. Ministers have a role code of their own only since August 2019; before it, the dates in office tell them apart ([`pipeline/ministers.py`](pipeline/ministers.py)).
 - **Cards follow the purchase, not the bill.** January 2023's file holds December 2022's spending, of another president.
-- **Not included:** Air Force flights, which have no published price, and trips of over 90 days.
+- **Not included:** Air Force flights, which have no published price, trips of over 90 days, and trips that the portal marks as not taken, even when part of them was paid (about 2%).
+- **Stops rather than publish a broken file.** The portal's files must be recent, keep their columns and agencies, and never show less past spending than the last time.
+- **Asks little of the portal.** It wants proof of a human after some 50 files in a row, so old card months are kept in [`card_history.csv`](pipeline/card_history.csv) and the rest is asked for slowly.
 
-A trip is published only after its accounts are settled, so the last months are a forecast: the recent pace, with the season taken out and put back. Months from 2018 to 2026, without the pandemic, predicted from earlier ones only:
+A trip is published only after its accounts are settled, so the last months are a forecast: the recent pace, with the season taken out and put back. Months from 2018 to 2026, predicted from earlier ones only. The pandemic is left out, and so is 2022, when repeating the year before would repeat it:
 
 | Error of the monthly total (WAPE) | 1 month | 2 months | 3 months | 4 months |
 |:--|:--:|:--:|:--:|:--:|
-| Repeat the same month of the year before | 23.3% | 23.3% | 23.3% | 23.3% |
-| **Recent pace and season** | **12.1%** | **14.1%** | **15.3%** | **16.4%** |
+| Repeat the same month of the year before | 19.1% | 19.1% | 19.1% | 19.1% |
+| **Recent pace and season** | **11.4%** | **13.0%** | **14.1%** | **14.9%** |
 
 Gradient boosting by ministry and ridge regression were tried on a first version of the series, and each did worse than this simpler method. The average of all three gained one to two points, too little to keep two more models.
 

@@ -10,7 +10,7 @@ import { QUESTIONS, type Outage, type QuestionId } from "@/lib/questions";
 import { useSettings } from "@/lib/settings";
 import { Symbol } from "./Logo";
 import { useEntrance } from "./motion";
-import { Fade, Rows, useWidth } from "./ui";
+import { Fade, pointing, Rows, useWidth } from "./ui";
 
 /** `busy`: this visitor asked too much. `data`: the database did not answer. */
 type Reason = Outage | "busy" | "data";
@@ -397,8 +397,7 @@ function Trend({ result }: { result: Result }) {
     <div ref={ref}>
       <svg
         width={width} height={height} className="block touch-pan-y" role="img" aria-label={rows.map((r) => `${name(r)}: ${labels.full(Number(r.value))}`).join("; ")}
-        onPointerMove={(e) => setActive(Math.round(Math.min(rows.length - 1, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-        onPointerLeave={() => setActive(null)}
+        {...pointing((px) => setActive(Math.round(Math.min(rows.length - 1, Math.max(0, x.invert(px))))), () => setActive(null))}
       >
         {y.ticks(3).map((tick) => (
           <g key={tick}>

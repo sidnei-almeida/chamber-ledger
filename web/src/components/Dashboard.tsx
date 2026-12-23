@@ -7,7 +7,7 @@ import { SettingsProvider, useIndex, useSettings, useUrlParams, type Lang } from
 import { Ask } from "./Ask";
 import { CeilingUse, PublicityBan } from "./Ceiling";
 import { DeputySwarm, Photo, rank, StateMap, type Ranked } from "./Deputies";
-import { Government } from "./Government";
+import { Government, useExecutive } from "./Government";
 import { History } from "./History";
 import { IndexPicker } from "./IndexPicker";
 import { Logo } from "./Logo";
@@ -84,9 +84,12 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
     overview: t("Visão geral", "Overview"), deputies: t("Deputados", "Deputies"), cycle: t("O ciclo", "The cycle"), terms: t("Governos", "Presidents"),
     forecast: t("Previsão", "Forecast"), ask: t("Perguntar", "Ask"), method: t("Como ler", "How to read"),
   };
-  const view: View = (params.get("view") ?? "") in views ? (params.get("view") as View) : "overview";
+  const view: View = Object.hasOwn(views, params.get("view") ?? "") ? (params.get("view") as View) : "overview";
+
 
   const federal = params.get("who") === "federal";
+  const executive = useExecutive(view === "terms" && federal);
+  const updated = view === "terms" && federal ? executive.data?.updated : data.generated;
 
   const byYear = view === "overview" || view === "deputies", byPrice = byYear || view === "cycle", byIndex = byPrice || view === "terms";
   const amounts = (y: number, adjusted: boolean) => {
@@ -164,7 +167,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
           <div className="border-t border-line pt-4 text-[length:calc(12*var(--u))] leading-relaxed text-muted">
             <p>{t("Projeto independente, com dados abertos da Câmara e do governo federal.", "An independent project, with open data from the Chamber and the federal government.")}</p>
             <div className="mt-3 flex items-center justify-between gap-3">
-              <span data-hint={t("Última atualização dos dados", "Last data update")}>{date(data.generated)}</span>
+              <span data-hint={t("Última atualização dos dados", "Last data update")}>{updated && date(updated)}</span>
               {languages}
             </div>
           </div>
@@ -220,7 +223,7 @@ function Page({ original, url: [params, update], chooseIndex }: { original: Over
               <PublicityBan data={data} />
             </div>
           )}
-          {view === "terms" && (federal ? <Government data={original} url={[params, update]} /> : <Terms data={data} url={[params, update]} />)}
+          {view === "terms" && (federal ? <Government data={original} executive={executive} url={[params, update]} /> : <Terms data={data} url={[params, update]} />)}
           {view === "forecast" && (
             <div className="grid flex-1 gap-3 lg:min-h-[520px] lg:grid-cols-12">
               <Outlook data={data} />

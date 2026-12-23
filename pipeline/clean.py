@@ -6,6 +6,7 @@ than the local ones.
 Usage: uv run python -m pipeline.clean [year ...]
 """
 
+import http.client
 import io
 import os
 import sys
@@ -53,7 +54,8 @@ def refresh(path: Path, url: str, attempts: int = 4) -> Path:
                 return path
             if error.code < 500 or attempt == attempts:
                 raise
-        except OSError:
+        # The second one is a download cut halfway.
+        except (OSError, http.client.HTTPException):
             if attempt == attempts:
                 raise
         time.sleep(5 * 2**attempt)

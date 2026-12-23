@@ -8,7 +8,7 @@ import { toToday } from "@/lib/prices";
 import { useSettings, type useUrlParams } from "@/lib/settings";
 import { Segmented } from "./controls";
 import { Count, useEntrance } from "./motion";
-import { Fade, Key, Panel, Rows, Tooltip, useScale, useSize } from "./ui";
+import { Fade, Key, Panel, pointing, Rows, Tooltip, useScale, useSize } from "./ui";
 
 const CHOSEN = "var(--color-light)", OTHER = "var(--color-second)";
 const PANDEMIC = [monthOf([2020, 3]), monthOf([2021, 12])];
@@ -20,26 +20,42 @@ const mean = (values: number[]) => (values.length ? sum(values) / values.length 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const years = (term: Term) => { const from = Math.floor(term.from / 12), to = Math.floor(term.to / 12); return from === to ? String(from) : `${from}–${to}`; };
 
+const lengthOf = (term: Term) => term.to - term.from + 1;
+
 type Point = { month: number; value: number };
 
-/** Travel, ministers and cards of the federal government, by presidency. Its file is loaded when the reader comes here. */
-export function Government({ data, url }: { data: Overview; url: ReturnType<typeof useUrlParams> }) {
-  const { t } = useSettings();
+type Loaded = { data: Executive | null; failed: boolean; retry: () => void };
+
+/** The federal government's file. Loaded when the reader first comes to it, and kept after that. */
+export function useExecutive(wanted: boolean): Loaded {
   const [executive, setExecutive] = useState<Executive | null>(null);
   const [failed, setFailed] = useState(false);
+  // Leaving and coming back tries again.
+  if (!wanted && failed) setFailed(false);
+  const missing = wanted && !executive && !failed;
   useEffect(() => {
+    if (!missing) return;
     const request = new AbortController();
     fetch("/data/executive.json", { signal: request.signal })
       .then((r) => (r.ok ? (r.json() as Promise<Executive>) : Promise.reject(new Error(String(r.status)))))
       .then(setExecutive)
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
-  }, []);
-  if (executive) return <Presidencies data={data} executive={executive} url={url} />;
+  }, [missing]);
+  return { data: executive, failed, retry: () => setFailed(false) };
+}
+
+/** Travel, ministers and cards of the federal government, by presidency. */
+export function Government({ data, executive, url }: { data: Overview; executive: Loaded; url: ReturnType<typeof useUrlParams> }) {
+  const { t } = useSettings();
+  if (executive.data) return <Presidencies data={data} executive={executive.data} url={url} />;
   return (
-    <p role={failed ? "alert" : "status"} className="grid flex-1 place-items-center text-[length:calc(14*var(--u))] text-muted">
-      {failed ? t("Não foi possível abrir os dados do governo federal. Tente de novo em alguns minutos.", "The federal government's data could not be opened. Try again in a few minutes.") : t("Abrindo os dados do governo federal…", "Opening the federal government's data…")}
-    </p>
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[length:calc(14*var(--u))] text-muted">
+      <p role={executive.failed ? "alert" : "status"}>
+        {executive.failed ? t("Não foi possível abrir os dados do governo federal.", "The federal government's data could not be opened.") : t("Abrindo os dados do governo federal…", "Opening the federal government's data…")}
+      </p>
+      {executive.failed && <button type="button" onClick={executive.retry} className="border-b border-light/60 pb-0.5 text-ink transition-colors hover:border-light">{t("Tentar de novo", "Try again")}</button>}
+    </div>
   );
 }
 
@@ -49,8 +65,10 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
   const first = monthOf(executive.first), last = monthOf(executive.lastComplete);
   const points: Point[] = executive.travel.map((v, i) => ({ month: first + i, value: v * today(first + i) }));
   const terms = governmentsIn(first, last);
-  const term = terms.find((g) => slug(g.name) === params.get("president")) ?? terms[terms.length - 1];
-  const choose = (g: Term) => update({ president: g === terms[terms.length - 1] ? null : slug(g.name) });
+  // A presidency is the first choice once it has a full year: January alone is half of an average month.
+  const usual = [...terms].reverse().find((g) => lengthOf(g) >= 12) ?? terms[terms.length - 1];
+  const term = terms.find((g) => slug(g.name) === params.get("president")) ?? usual;
+  const choose = (g: Term) => update({ president: g === usual ? null : slug(g.name) });
   const of = (g: Term) => points.filter((p) => p.month >= g.from && p.month <= g.to);
   const average = (g: Term) => mean(of(g).map((p) => p.value));
   const highest = Math.max(...points.map((p) => p.value));
@@ -60,22 +78,24 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
   const error = executive.accuracy[0];
 
   return (
-    <div className="flex flex-1 flex-col gap-3 lg:min-h-[660px]">
+    <div className="flex flex-1 flex-col gap-3 lg:min-h-[900px] xl:min-h-[660px]">
       <div role="group" aria-label={t("Presidentes", "Presidents")} className="grid shrink-0 grid-cols-2 gap-px border border-line bg-line lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
         {terms.map((g) => {
           const on = g === term, list = of(g);
           return (
-            <button key={g.name} type="button" aria-pressed={on} onClick={() => choose(g)} className="group relative flex items-end justify-between gap-3 bg-surface px-4 pt-3.5 pb-3 text-left transition-colors last:odd:col-span-2 hover:bg-raised lg:last:odd:col-span-1">
+            <button key={g.name} type="button" aria-pressed={on} onClick={() => choose(g)} className="group relative bg-surface px-4 pt-3.5 pb-3 text-left transition-colors last:odd:col-span-2 hover:bg-raised lg:last:odd:col-span-1">
               <span className="absolute inset-x-0 -top-px h-[2px] origin-left bg-light transition-transform duration-500" style={{ transform: `scaleX(${on ? 1 : 0})` }} />
-              <span className="min-w-0">
-                <span className={`block font-display text-[length:calc(24*var(--u))] leading-tight font-medium transition-colors ${on ? "text-ink" : "text-muted group-hover:text-ink"}`}>{g.name}</span>
-                <span className="block text-[length:calc(12.5*var(--u))] whitespace-nowrap text-muted">{years(g)}<br />{compact(average(g))}{t(" por mês", " a month")}</span>
-              </span>
-              {/* As wide as the time in office. */}
-              <span className="flex h-[calc(40*var(--u))] w-[38%] shrink-0 items-end max-xl:hidden" aria-hidden>
-                {Array.from({ length: 48 }, (_, i) => (
-                  <span key={i} className="mr-px min-w-0 flex-1 transition-[background] duration-500 last:mr-0" style={{ height: `${(100 * (list[i]?.value ?? 0)) / highest}%`, background: on ? CHOSEN : "var(--color-faint)" }} />
-                ))}
+              <span className="flex h-[calc(68*var(--u))] flex-wrap items-end gap-x-3 overflow-hidden">
+                <span className="min-w-[calc(118*var(--u))]">
+                  <span className={`block font-display text-[length:calc(24*var(--u))] leading-tight font-medium transition-colors ${on ? "text-ink" : "text-muted group-hover:text-ink"}`}>{g.name}</span>
+                  <span className="block text-[length:calc(12.5*var(--u))] whitespace-nowrap text-muted">{years(g)}<br />{compact(average(g))}{t(" por mês", " a month")}</span>
+                </span>
+                {/* As wide as the time in office. Without room for it, it wraps to a line that is not seen. */}
+                <span className="ml-auto flex h-[calc(40*var(--u))] max-w-[calc(112*var(--u))] min-w-[calc(60*var(--u))] flex-1 items-end max-xl:hidden" aria-hidden>
+                  {Array.from({ length: 48 }, (_, i) => (
+                    <span key={i} className="mr-px min-w-0 flex-1 transition-[background] duration-500 last:mr-0" style={{ height: `${(100 * (list[i]?.value ?? 0)) / highest}%`, background: on ? CHOSEN : "var(--color-faint)" }} />
+                  ))}
+                </span>
               </span>
             </button>
           );
@@ -86,14 +106,15 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
           <Panel
             title={t(`No período ${term.name}, o governo federal gastou ${compact(average(term))} por mês em viagens`, `In the ${term.name} years, the federal government spent ${compact(average(term))} a month on travel`)}
             note={t(`Passagens e diárias pagas pelo governo, em dinheiro de hoje, pelo ${indexName}.`, `Tickets and daily allowances paid by the government, in today's money, by ${indexName}.`)
-              + (term === terms[0] ? t(` Deste período, só há dados de ${years(term)}.`, ` From these years, there is only data for ${years(term)}.`) : "")}
+              + (lengthOf(term) < 12 ? t(` Deste período, só há dados até ${when(term.to, "long").replace(" ", " de ")}.`, ` From these years, there is only data through ${when(term.to, "long")}.`)
+                : term === terms[0] ? t(` Deste período, só há dados de ${years(term)}.`, ` From these years, there is only data for ${years(term)}.`) : "")}
             about={
               <>
-                {t("Ficam de fora os voos da FAB, que não têm preço publicado, as viagens de mais de 90 dias e, para comparar os governos com a mesma régua, as Forças Armadas e o Itamaraty, que só entraram no sistema entre 2015 e 2021.",
-                  "Left out are Air Force flights, which have no published price, trips of over 90 days and, so that every government is measured alike, the armed forces and the foreign ministry, which only joined the system between 2015 and 2021.")}
+                {t("Ficam de fora os voos da FAB, que não têm preço publicado, as viagens que o portal marca como não realizadas, mesmo quando parte delas foi paga, as de mais de 90 dias e, para comparar os governos com a mesma régua, as Forças Armadas e o Itamaraty, que só entraram no sistema entre 2015 e 2021.",
+                  "Left out are Air Force flights, which have no published price, trips that the portal marks as not taken, even when part of them was paid, those of over 90 days and, so that every government is measured alike, the armed forces and the foreign ministry, which only joined the system between 2015 and 2021.")}
                 <span className="mt-2 block">
-                  {t(`O portal só tem dados completos desde 2014. Uma viagem aparece depois que as contas dela fecham, por isso os meses depois de ${when(last, "long")} são previsão. Ela errou ${percent(error.model)} em média ao prever o mês seguinte, contra ${percent(error.naive)} de repetir o ano anterior, sem contar a pandemia.`,
-                    `The portal only has complete data since 2014. A trip appears once its accounts are settled, so the months after ${when(last, "long")} are a forecast. It missed the next month by ${percent(error.model)} on average, against ${percent(error.naive)} for repeating the year before, leaving out the pandemic.`)}
+                  {t(`O portal só tem dados completos desde 2014. Uma viagem aparece depois que as contas dela fecham, por isso os meses depois de ${when(last, "long")} são previsão. Ela errou ${percent(error.model)} em média ao prever o mês seguinte, contra ${percent(error.naive)} de repetir o ano anterior, sem contar a pandemia e o ano seguinte a ela.`,
+                    `The portal only has complete data since 2014. A trip appears once its accounts are settled, so the months after ${when(last, "long")} are a forecast. It missed the next month by ${percent(error.model)} on average, against ${percent(error.naive)} for repeating the year before, leaving out the pandemic and the year after it.`)}
                 </span>
               </>
             }
@@ -110,7 +131,7 @@ function Presidencies({ data, executive, url: [params, update] }: { data: Overvi
             </div>
             <Timeline {...{ points, terms, term, choose, when, highest }} trips={executive.trips} forecast={executive.forecast.map((f) => { const m = monthOf([f.y, f.m]), k = today(m); return { month: m, value: f.v * k, lo: f.lo * k, hi: f.hi * k, received: f.received * k }; })} />
           </Panel>
-          <Cards executive={executive} today={today} chosen={term} when={when} choose={(name) => { const g = terms.find((g) => g.name === name); if (g) choose(g); }} />
+          <Cards executive={executive} today={today} chosen={term} when={when} choose={(name) => { const g = terms.find((g) => g.name === name); if (g) choose(g); }} choosable={terms.map((g) => g.name)} />
         </div>
         <People executive={executive} today={today} term={term} />
       </div>
@@ -158,8 +179,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
       <svg
         width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y"
         aria-label={t("Gasto com viagens por mês. Use as setas para percorrer os meses.", "Travel spending by month. Use the arrow keys to move between months.")}
-        onPointerMove={(e) => setActive(clamp(Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left))))}
-        onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onClick={() => holder && choose(holder)}
+        {...pointing((px) => setActive(clamp(Math.round(x.invert(px)))), () => setActive(null))} onClick={() => holder && choose(holder)}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && holder) choose(holder); }}
       >
         <defs>
@@ -181,6 +201,7 @@ function Timeline({ points, trips, forecast, terms, term, choose, when, highest 
           {terms.map((g) => g !== term && <path key={g.name} d={path(piece(g))!} fill="none" stroke="var(--color-faint)" strokeWidth={1.8 * k} strokeLinejoin="round" />)}
           <path d={under(piece(term))!} fill="url(#federal-fade)" />
           <path d={path(piece(term))!} fill="none" stroke={CHOSEN} strokeWidth={2.4 * k} strokeLinejoin="round" />
+          {piece(term).length === 1 && <circle cx={x(term.from)} cy={y(piece(term)[0].value)} r={3.5 * k} fill={CHOSEN} />}
           {terms.map((g) => {
             const level = y(mean(points.filter((d) => d.month >= g.from && d.month <= g.to).map((d) => d.value)));
             return <line key={g.name} x1={x(g.from)} x2={x(g.to)} y1={level} y2={level} stroke={g === term ? "var(--color-ink)" : OTHER} strokeWidth={1.6 * k} opacity={g === term ? 1 : 0.75} />;
@@ -216,23 +237,23 @@ const COLORS: Record<Unit, [string, string]> = { office: ["#f2b651", "#cf8a26"],
 type Bill = { month: number; parts: Record<Unit, number>; total: number; secret: number };
 
 /** The Presidency's cards. Every month since the end of 2012 is a bar, split by who paid. */
-function Cards({ executive: { cards }, today, chosen, choose, when }: {
-  executive: Executive; today: (month: number) => number; chosen: Term; choose: (name: string) => void; when: (month: number, style?: "short" | "long") => string;
+function Cards({ executive: { cards }, today, chosen, choose, choosable, when }: {
+  executive: Executive; today: (month: number) => number; chosen: Term; choose: (name: string) => void; choosable: string[]; when: (month: number, style?: "short" | "long") => string;
 }) {
   const { t, compact, money, percent } = useSettings();
   const first = monthOf(cards.first), last = first + cards.office.length - 1;
   const bills = cards.office.map((v, i): Bill | null => {
     if (v === null) return null;
-    const k = today(first + i), parts = { office: v * k, abin: (cards.abin[i] ?? 0) * k, guard: ((cards.security[i] ?? 0) + (cards.vice[i] ?? 0)) * k };
+    const k = today(first + i), parts = { office: v * k, abin: (cards.abin[i] ?? 0) * k, guard: ((cards.security[i] ?? 0) + (cards.vice[i] ?? 0) + (cards.other[i] ?? 0)) * k };
     return { month: first + i, parts, total: parts.office + parts.abin + parts.guard, secret: (cards.secret[i] ?? 0) * k };
   });
-  const rows = governmentsIn(first, last).filter((g) => g.to > g.from).map((g) => {
+  const rows = governmentsIn(first, last).map((g) => {
     const list = bills.filter((b): b is Bill => b !== null && b.month >= g.from && b.month <= g.to), of = (pick: (b: Bill) => number) => mean(list.map(pick));
     const total = of((b) => b.total);
     return { ...g, parts: { office: of((b) => b.parts.office), abin: of((b) => b.parts.abin), guard: of((b) => b.parts.guard) }, total, secret: total ? of((b) => b.secret) / total : 0 };
   });
   const row = rows.find((r) => r.name === chosen.name) ?? rows[rows.length - 1];
-  const names: Record<Unit, string> = { office: t("Administração da Presidência", "Presidency administration"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança e vice", "Security and vice president") };
+  const names: Record<Unit, string> = { office: t("Administração da Presidência", "Presidency administration"), abin: t("Abin", "Intelligence agency"), guard: t("Segurança, vice e outros", "Security, vice president, others") };
   // Rounded down, because 99.97% is not all of it.
   const share = (value: number) => percent(Math.floor(1000 * value) / 10);
   return (
@@ -248,16 +269,18 @@ function Cards({ executive: { cards }, today, chosen, choose, when }: {
         values: rows.map((r) => r.total),
       }}
     >
-      <div className="flex min-h-0 flex-1 gap-x-[calc(28*var(--u))] gap-y-3 max-sm:flex-col">
-        <dl className="grid shrink-0 grid-cols-2 gap-x-5 gap-y-2.5 max-sm:[&>:first-child]:col-span-2 sm:w-[calc(182*var(--u))] sm:gap-y-1.5 sm:grid-cols-1 sm:content-evenly">
-          {UNITS.map((u) => (
-            <div key={u} className="flex flex-col border-l-2 pl-3" style={{ borderColor: COLORS[u][0] }}>
-              <dt className="order-2 mt-1 text-[length:calc(12*var(--u))] leading-tight text-muted">{names[u]}</dt>
-              <dd className="font-display text-[length:calc(25*var(--u))] leading-none font-medium whitespace-nowrap"><Count value={row.parts[u]} format={compact} /></dd>
-            </div>
-          ))}
-        </dl>
-        <Bills {...{ bills, first, rows, row, names, choose, when, share }} />
+      <div className="@container flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-x-[calc(28*var(--u))] gap-y-3 @lg:flex-row">
+          <dl className="grid shrink-0 grid-cols-2 gap-x-5 gap-y-2.5 @max-sm:[&>:first-child]:col-span-2 @sm:grid-cols-3 @lg:w-[calc(182*var(--u))] @lg:grid-cols-1 @lg:content-evenly @lg:gap-y-1.5">
+            {UNITS.map((u) => (
+              <div key={u} className="flex flex-col border-l-2 pl-3" style={{ borderColor: COLORS[u][0] }}>
+                <dt className="order-2 mt-1 text-[length:calc(12*var(--u))] leading-tight text-muted">{names[u]}</dt>
+                <dd className="font-display text-[length:calc(25*var(--u))] leading-none font-medium whitespace-nowrap"><Count value={row.parts[u]} format={compact} /></dd>
+              </div>
+            ))}
+          </dl>
+          <Bills {...{ bills, first, rows, row, names, choose, choosable, when, share }} />
+        </div>
       </div>
     </Panel>
   );
@@ -265,8 +288,8 @@ function Cards({ executive: { cards }, today, chosen, choose, when }: {
 
 type Holder = Term & { total: number };
 
-function Bills({ bills, first, rows, row, names, choose, when, share }: {
-  bills: (Bill | null)[]; first: number; rows: Holder[]; row: Holder; names: Record<Unit, string>; choose: (name: string) => void; when: (month: number, style?: "short" | "long") => string; share: (value: number) => string;
+function Bills({ bills, first, rows, row, names, choose, choosable, when, share }: {
+  bills: (Bill | null)[]; first: number; rows: Holder[]; row: Holder; names: Record<Unit, string>; choose: (name: string) => void; choosable: string[]; when: (month: number, style?: "short" | "long") => string; share: (value: number) => string;
 }) {
   const { t, compact } = useSettings();
   const [ref, width, height] = useSize<HTMLDivElement>([600, 160]);
@@ -277,7 +300,7 @@ function Bills({ bills, first, rows, row, names, choose, when, share }: {
   const step = (width - gap * (rows.length - 1)) / bills.length, bar = Math.max(1, step - Math.max(1, step * 0.28));
   const place = (month: number) => (month - first) * step + gap * rows.findIndex((r) => month <= r.to);
   // Where a short presidency has no room for the currency, the figures beside the chart still show it.
-  const tight = !narrow && Math.min(...rows.map((r) => (r.to - r.from + 1) * step)) < 58 * k;
+  const tight = !narrow && Math.min(...rows.slice(0, -1).map((r) => lengthOf(r) * step)) < 58 * k;
   const y = scaleLinear([0, Math.max(...bills.map((b) => b?.total ?? 0))], [height - bottom, top]);
   const holder = (month: number) => rows.find((r) => month <= r.to)!;
   const nearest = (px: number) => {
@@ -287,12 +310,11 @@ function Bills({ bills, first, rows, row, names, choose, when, share }: {
   const move = (delta: number) => setActive((m) => Math.min(first + bills.length - 1, Math.max(first, (m ?? (delta > 0 ? first - 1 : first + bills.length)) + delta)));
   const shown = active === null ? null : bills[active - first];
   return (
-    <div ref={ref} className="relative min-h-[170px] flex-1 sm:min-h-0">
+    <div ref={ref} className="relative min-h-[170px] flex-1 lg:min-h-[120px] xl:min-h-0">
       <svg
-        width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block cursor-pointer touch-pan-y"
+        width={width} height={height} role="img" tabIndex={0} className={`absolute inset-0 block touch-pan-y ${active !== null && choosable.includes(holder(active).name) ? "cursor-pointer" : ""}`}
         aria-label={t("Gasto do cartão por mês. Use as setas para percorrer os meses.", "Card spending by month. Use the arrow keys to move between months.")}
-        onPointerMove={(e) => setActive(nearest(e.clientX - e.currentTarget.getBoundingClientRect().left))}
-        onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onClick={() => active !== null && choose(holder(active).name)}
+        {...pointing((px) => setActive(nearest(px)), () => setActive(null))} onClick={() => active !== null && choose(holder(active).name)}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); if (e.key === "Enter" && active !== null) choose(holder(active).name); }}
       >
         <defs>
@@ -302,6 +324,8 @@ function Bills({ bills, first, rows, row, names, choose, when, share }: {
         </defs>
         {rows.map((r) => {
           const on = r === row, left = place(r.from), right = place(r.to) + bar;
+          // The name of a new presidency is wider than its few months, so it ends with them.
+          const atEnd = r === rows[rows.length - 1] && width - left < 70 * k || narrow && left > width / 2;
           return (
             <g key={r.name}>
               <g style={{ filter: on ? "drop-shadow(0 0 7px rgb(242 182 81 / 0.22))" : undefined }}>
@@ -327,8 +351,8 @@ function Bills({ bills, first, rows, row, names, choose, when, share }: {
               </g>
               <line x1={left} x2={right} y1={height - bottom + 5 * k} y2={height - bottom + 5 * k} stroke={on ? CHOSEN : "var(--color-line)"} strokeWidth={on ? 2 : 1} className="transition-[stroke] duration-500" />
               {(!narrow || on) && (
-                <text x={narrow && left > width / 2 ? right : left} textAnchor={narrow && left > width / 2 ? "end" : "start"} y={height - bottom + 20 * k} className={`text-[length:calc(12*var(--u))] ${on ? "fill-ink font-medium" : "fill-muted"}`}>
-                  {r.name}<tspan x={narrow && left > width / 2 ? right : left} dy={15 * k} className="fill-muted font-normal">{tight ? compact(r.total).replace(/^R\$\s*/, "") : compact(r.total)}</tspan>
+                <text x={atEnd ? right : left} textAnchor={atEnd ? "end" : "start"} y={height - bottom + 20 * k} className={`text-[length:calc(12*var(--u))] ${on ? "fill-ink font-medium" : "fill-muted"}`}>
+                  {r.name}<tspan x={atEnd ? right : left} dy={15 * k} className="fill-muted font-normal">{tight ? compact(r.total).replace(/^R\$\s*/, "") : compact(r.total)}</tspan>
                 </text>
               )}
             </g>
@@ -352,13 +376,13 @@ const LISTED = 12;
 function People({ executive, today, term }: { executive: Executive; today: (month: number) => number; term: Term }) {
   const { t, lang, compact, money, number, percent } = useSettings();
   const [asked, setAsked] = useState<"people" | "ministries">("people");
-  const first = monthOf(executive.first), known = term.from >= MINISTERS_FROM, by = known ? asked : "ministries";
+  const first = monthOf(executive.first), known = term.from >= MINISTERS_FROM;
   const inTerm = (i: number) => first + i >= term.from && first + i <= term.to;
   const ministers = executive.ministers.map((m) => {
     const list = m.trips.filter(([i]) => inTerm(i));
     return { key: m.n, name: m.n, detail: m[lang], value: sum(list.map(([i, v]) => v * today(first + i))), trips: sum(list.map(([, , n]) => n)) };
   }).filter((m) => m.trips).sort((a, b) => b.value - a.value);
-  const months = term.to - term.from + 1;
+  const by = ministers.length ? asked : "ministries", months = lengthOf(term);
   const ministries = executive.ministries.map((m) => ({ key: m.pt, name: m[lang], detail: undefined, value: sum(m.values.map((v, i) => (inTerm(i) ? v * today(first + i) : 0))) / months, trips: 0 })).filter((m) => m.value > 0).sort((a, b) => b.value - a.value);
   const rows = by === "people" ? ministers : ministries, total = sum(rows.map((r) => r.value));
   return (
@@ -368,10 +392,10 @@ function People({ executive, today, term }: { executive: Executive; today: (mont
         ? t(`Total das viagens oficiais no período ${term.name}, em dinheiro de hoje. Voos da FAB não entram.`, `Total of official trips in the ${term.name} years, in today's money. Air Force flights are not included.`)
         : t(`Média por mês no período ${term.name}, com todos os servidores.${known ? "" : " O portal só identifica os ministros a partir de 2019."}`, `Monthly average in the ${term.name} years, with all staff.${known ? "" : " The portal only identifies ministers from 2019 on."}`)}
       table={by === "people"
-        ? { head: [t("Ministro", "Minister"), t("Ministério", "Ministry"), t("Viagens", "Trips"), t("Gasto", "Spending")], rows: ministers.map((m) => [m.name, m.detail, number(m.trips), money(m.value)]), values: ministers.map((m) => m.value) }
+        ? { head: [t("Ministro", "Minister"), t("Viagens", "Trips"), t("Gasto", "Spending")], rows: ministers.map((m) => [<>{m.name}<span className="block text-[length:calc(11.5*var(--u))] font-normal text-muted">{m.detail}</span></>, number(m.trips), money(m.value)]), values: ministers.map((m) => m.value) }
         : { head: [t("Ministério", "Ministry"), t("Por mês", "A month"), t("Parte do total", "Share")], rows: ministries.map((m) => [m.name, money(m.value), percent((100 * m.value) / total)]), values: ministries.map((m) => m.value) }}
     >
-      {known && (
+      {ministers.length > 0 && (
         <div className="-mt-1 mb-2"><Segmented label={t("Ver por", "View by")} value={by} onChange={setAsked} options={[["people", t("Ministros", "Ministers")], ["ministries", t("Ministérios", "Ministries")]]} /></div>
       )}
       <Rows

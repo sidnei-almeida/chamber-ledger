@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { Overview } from "@/lib/data";
 import { useSettings } from "@/lib/settings";
 import { turn, useEntrance } from "./motion";
-import { Fade, Key, Panel, Tooltip, useScale, useSize } from "./ui";
+import { Fade, Key, Panel, pointing, Tooltip, useScale, useSize } from "./ui";
 
 export function CeilingUse({ data }: { data: Overview }) {
   const { t, percent, number } = useSettings();
@@ -55,8 +55,7 @@ export function CeilingUse({ data }: { data: Overview }) {
       <div ref={ref} className="relative min-h-[230px] flex-1">
         <svg
           width={width} height={height} role="img" tabIndex={0} className="absolute inset-0 block touch-pan-y" aria-label={t("Parte do teto usada por ano. Use as setas para percorrer os anos.", "Share of the ceiling used each year. Use the arrow keys to move between years.")}
-          onPointerMove={(e) => setActive(Math.round(Math.min(years.length - 1, Math.max(0, x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left)))))}
-          onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}
+          {...pointing((px) => setActive(Math.round(Math.min(years.length - 1, Math.max(0, x.invert(px))))), () => setActive(null))}
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") setActive((i) => Math.max(0, (i ?? years.length) - 1));
             if (e.key === "ArrowRight") setActive((i) => Math.min(years.length - 1, (i ?? -1) + 1));

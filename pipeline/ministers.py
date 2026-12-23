@@ -1,4 +1,8 @@
-"""Short names for ministries, and the names by which ministers are known."""
+"""Short names for ministries, the names by which ministers are known, and what the portal does not tell about them."""
+
+from datetime import date
+
+START, END = date(2019, 1, 1), date(2019, 12, 31)
 
 MINISTRIES = {
     "Advocacia-Geral da União": ("AGU", "Attorney General"),
@@ -48,6 +52,8 @@ def short_name(ministry: str) -> tuple[str, str]:
 
 
 KNOWN_AS = {
+    "GUSTAVO BEBIANNO ROCHA": "Gustavo Bebianno", "RICARDO VELEZ RODRIGUEZ": "Ricardo Vélez Rodríguez",
+    "CARLOS ALBERTO DOS SANTOS CRUZ": "Santos Cruz", "FLORIANO PEIXOTO VIEIRA NETO": "Floriano Peixoto",
     "BENTO COSTA LIMA LEITE DE ALBUQUERQUE JUNIOR": "Bento Albuquerque", "FABIO SALUSTINO MESQUITA DE FARIA": "Fábio Faria",
     "CARLOS ALBERTO FRANCO FRANCA": "Carlos França", "JOAQUIM ALVARO PEREIRA LEITE": "Joaquim Leite",
     "MARCELO ANTONIO CARTAXO QUEIROGA LOPES": "Marcelo Queiroga", "MARCOS CESAR PONTES": "Marcos Pontes",
@@ -102,3 +108,15 @@ KNOWN_AS = {
     "PAULO HENRIQUE RODRIGUES PEREIRA": "Paulo Henrique Pereira", "BRUNO MORETTI": "Bruno Moretti", "MIRIAM APARECIDA BELCHIOR": "Miriam Belchior",
     "MARCO EDSON GONCALVES DIAS": "Gonçalves Dias", "LAERCIO PORTELA DELGADO": "Laércio Portela", "FRANCISCO TADEU BARBOSA DE ALENCAR": "Tadeu Alencar",
 }
+
+# In office for only a part of 2019, when the portal did not mark ministers yet. The first four left
+# before it did. Jorge Oliveira worked in the Presidency before becoming a minister.
+IN_2019 = {
+    "GUSTAVO BEBIANNO ROCHA": (START, date(2019, 2, 18)),
+    "RICARDO VELEZ RODRIGUEZ": (START, date(2019, 4, 8)),
+    "CARLOS ALBERTO DOS SANTOS CRUZ": (START, date(2019, 6, 13)),
+    "FLORIANO PEIXOTO VIEIRA NETO": (date(2019, 2, 18), date(2019, 6, 21)),
+    "JORGE ANTONIO DE OLIVEIRA FRANCISCO": (date(2019, 6, 21), END),
+}
+# The portal files this ministry's trips under Finance.
+LED = {"JOSE CARLOS OLIVEIRA": ("Trabalho e Previdência", "Labour and Social Security")}
