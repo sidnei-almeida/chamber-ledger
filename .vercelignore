@@ -1,0 +1,6 @@
+# The site only needs web/.
+/*
+!/web
+node_modules
+.next
+.env*
